@@ -60,6 +60,7 @@ export interface DeepCleanResult {
 export interface UninstallerApi {
   listInstalledApplications(): Promise<InstalledApplicationsResult>
   openInstallLocation(appId: string): Promise<void>
+  getApplicationIcon(appId: string): Promise<string | null>
   launchUninstaller(appId: string): Promise<'launched' | 'cancelled'>
   scanLeftovers(appId: string): Promise<DeepCleanScanResult>
   cleanLeftovers(scanId: string, candidateIds: string[]): Promise<DeepCleanResult>

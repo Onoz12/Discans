@@ -39,6 +39,29 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
   const [orphanScan, setOrphanScan] = useState<OrphanScanResult | null>(null)
   const [selectedOrphanCandidates, setSelectedOrphanCandidates] = useState<string[]>([])
   const [orphanUndoId, setOrphanUndoId] = useState<string | null>(null)
+  const [iconMap, setIconMap] = useState<Record<string, string | null>>({})
+
+  async function loadApplicationIcons(applications: InstalledApplication[]) {
+    const limited = applications.slice(0, 24)
+    for (let index = 0; index < limited.length; index += 4) {
+      const batch = limited.slice(index, index + 4)
+      const entries = await Promise.all(
+        batch.map(async (application) => {
+          try {
+            const icon = await window.uninstaller.getApplicationIcon(application.id)
+            return [application.id, icon] as const
+          } catch {
+            return [application.id, null] as const
+          }
+        })
+      )
+      setIconMap((current) => {
+        const next = { ...current }
+        for (const [id, icon] of entries) next[id] = icon
+        return next
+      })
+    }
+  }
 
   async function loadApplications() {
     setBusy(true)
@@ -47,6 +70,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
     try {
       const result = await window.uninstaller.listInstalledApplications()
       setApplications(result.applications)
+      void loadApplicationIcons(result.applications)
       setSkippedCount(result.skippedCount)
       setSelectedApp((current) =>
         current ? result.applications.find((application) => application.id === current.id) ?? current : null
@@ -354,7 +378,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
               filteredApplications.map((application) => (
                 <button
                   key={application.id}
-                  className={`grid w-full grid-cols-[minmax(0,1fr)_90px] gap-3 border-b border-white/5 px-4 py-3 text-left last:border-0 ${
+                  className={`application-row grid w-full grid-cols-[minmax(0,1fr)_90px] gap-3 border-b border-white/5 px-4 py-3 text-left last:border-0 ${
                     selectedApp?.id === application.id
                       ? 'bg-accent/10'
                       : 'hover:bg-white/[0.03]'
@@ -362,13 +386,21 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
                   aria-pressed={selectedApp?.id === application.id}
                   onClick={() => chooseApplication(application)}
                 >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{application.name}</span>
-                    <span className="mt-1 block truncate text-xs text-muted">
-                      {application.publisher || 'Yayıncı bilinmiyor'}
-                      {application.version ? ` · ${application.version}` : ''}
-                      {application.source !== 'registry' ? ` · ${getSourceLabel(application.source)}` : ''}
-                      {application.installationState === 'orphaned' ? ' · Mağaza kaydı yok' : ''}
+                  <span className="flex min-w-0 items-center gap-3">
+                    <ApplicationIcon
+                      name={application.name}
+                      category={application.category}
+                      source={application.source}
+                      dataUrl={iconMap[application.id]}
+                    />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium">{application.name}</span>
+                      <span className="mt-1 block truncate text-xs text-muted">
+                        {application.publisher || 'Yayıncı bilinmiyor'}
+                        {application.version ? ` · ${application.version}` : ''}
+                        {application.source !== 'registry' ? ` · ${getSourceLabel(application.source)}` : ''}
+                        {application.installationState === 'orphaned' ? ' · Mağaza kaydı yok' : ''}
+                      </span>
                     </span>
                   </span>
                   <span className="self-center text-right text-xs text-muted">
@@ -388,7 +420,16 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
                 <span className="text-xs uppercase tracking-wide text-accent">
                   {getCategoryLabel(selectedApp.category)}
                 </span>
-                <h2 className="mt-2 break-words text-xl font-semibold">{selectedApp.name}</h2>
+                <div className="mt-3 flex items-center gap-3">
+                  <ApplicationIcon
+                    name={selectedApp.name}
+                    category={selectedApp.category}
+                    source={selectedApp.source}
+                    dataUrl={iconMap[selectedApp.id]}
+                    large
+                  />
+                  <h2 className="break-words text-xl font-semibold">{selectedApp.name}</h2>
+                </div>
               </div>
               <dl className="space-y-3 text-sm">
                 <Detail label="Yayıncı" value={selectedApp.publisher || 'Bilinmiyor'} />
@@ -656,6 +697,61 @@ function getSourceLabel(source: InstalledApplication['source']): string {
     case 'registry':
       return 'Windows uygulama kaydı'
   }
+}
+
+function ApplicationIcon({
+  name,
+  category,
+  source,
+  dataUrl,
+  large = false
+}: {
+  name: string
+  category: InstalledApplication['category']
+  source: InstalledApplication['source']
+  dataUrl?: string | null
+  large?: boolean
+}) {
+  const [failed, setFailed] = useState(false)
+  const sizeClass = large ? 'h-14 w-14 text-base' : 'h-10 w-10 text-xs'
+  const sourceBadge: Partial<Record<InstalledApplication['source'], string>> = {
+    steam: 'ST',
+    epic: 'EP',
+    gog: 'GO',
+    xbox: 'XB',
+    ea: 'EA',
+    ubisoft: 'UB',
+    'battle-net': 'BN'
+  }
+  const fallback =
+    source !== 'registry' && sourceBadge[source]
+      ? sourceBadge[source]
+      : category === 'game'
+        ? 'OY'
+        : category === 'microsoft'
+          ? 'MS'
+          : category === 'mod'
+            ? 'MOD'
+            : name.trim().slice(0, 2).toLocaleUpperCase('tr-TR') || 'UY'
+  return (
+    <span
+      className={`${sizeClass} relative shrink-0 overflow-hidden rounded-xl border border-white/10 bg-canvas shadow-sm`}
+      aria-label={`${name} uygulama ikonu`}
+    >
+      {dataUrl && !failed ? (
+        <img
+          className="h-full w-full object-contain p-1"
+          src={dataUrl}
+          alt=""
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-accent/20 to-sky-400/10 font-bold text-accent">
+          {fallback}
+        </span>
+      )}
+    </span>
+  )
 }
 
 function Detail({ label, value }: { label: string; value: string }) {

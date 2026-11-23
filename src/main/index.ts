@@ -26,6 +26,7 @@ import {
 } from './recycle-bin-service'
 import {
   cleanApplicationLeftovers,
+  getInstalledApplicationIcon,
   launchApplicationUninstaller,
   listInstalledApplications,
   openApplicationInstallLocation,
@@ -546,6 +547,10 @@ app.whenReady().then(() => {
   ipcMain.handle('uninstaller:open-install-location', (event, appId: unknown) => {
     requireTrustedInvoke(event)
     return openApplicationInstallLocation(appId)
+  })
+  ipcMain.handle('uninstaller:get-icon', (event, appId: unknown) => {
+    requireTrustedInvoke(event)
+    return getInstalledApplicationIcon(appId)
   })
   ipcMain.handle('uninstaller:launch', (event, appId: unknown) =>
     launchApplicationUninstaller(appId, requireTrustedInvoke(event))

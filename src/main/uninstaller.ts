@@ -16,6 +16,7 @@ import type {
   OrphanScanResult
 } from '../shared/uninstaller'
 import { quarantineItems, restoreQuarantineRecord } from './recycle-bin-service'
+import { getApplicationIconDataUrl } from './application-icon'
 import { parseUninstallCommand, type ParsedUninstallCommand } from './uninstaller-command'
 import {
   classifyInstalledSoftware,
@@ -207,6 +208,43 @@ export async function openApplicationInstallLocation(appId: unknown): Promise<vo
   if (!installInfo.isDirectory()) throw new Error('Kayıtlı yükleme yolu bir klasör değil.')
   const failure = await shell.openPath(await realpath(application.installLocation))
   if (failure) throw new Error(`Yükleme klasörü açılamadı: ${failure}`)
+}
+
+export async function getInstalledApplicationIcon(appId: unknown): Promise<string | null> {
+  if (typeof appId !== 'string') return null
+  const application = installedApplications.get(appId)
+  if (!application) return null
+
+  const candidates: string[] = []
+  if (application.uninstallCommand) {
+    try {
+      const parsed = await resolveUninstallExecutable(application.uninstallCommand)
+      candidates.push(parsed.executable)
+    } catch {
+      // Icon extraction is optional and never affects application discovery.
+    }
+  }
+
+  if (application.installLocation) {
+    try {
+      const entries = await readdir(application.installLocation, { withFileTypes: true })
+      for (const entry of entries) {
+        if (!entry.isFile()) continue
+        const fileName = entry.name.toLocaleLowerCase('en-US')
+        if (fileName.endsWith('.ico') || fileName.endsWith('.exe')) {
+          candidates.push(path.join(application.installLocation, entry.name))
+        }
+      }
+    } catch {
+      // Missing or inaccessible install locations are handled with renderer fallbacks.
+    }
+  }
+
+  for (const candidate of candidates) {
+    const icon = await getApplicationIconDataUrl(candidate)
+    if (icon) return icon
+  }
+  return null
 }
 
 async function resolveUninstallExecutable(

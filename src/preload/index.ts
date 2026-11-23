@@ -41,6 +41,8 @@ const uninstallerApi: UninstallerApi = {
   listInstalledApplications: () => ipcRenderer.invoke('uninstaller:list-applications'),
   openInstallLocation: (appId) =>
     ipcRenderer.invoke('uninstaller:open-install-location', appId),
+  getApplicationIcon: (appId) =>
+    ipcRenderer.invoke('uninstaller:get-icon', appId),
   launchUninstaller: (appId) => ipcRenderer.invoke('uninstaller:launch', appId),
   scanLeftovers: (appId) => ipcRenderer.invoke('uninstaller:scan-leftovers', appId),
   cleanLeftovers: (scanId, candidateIds) =>

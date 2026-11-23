@@ -230,6 +230,28 @@ body {
   border-color: rgb(163 230 53 / 20%);
 }
 
+.application-row {
+  min-height: 4.25rem;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.application-row:hover {
+  background: rgb(255 255 255 / 2.5%);
+}
+
+.dashboard-category-card {
+  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+}
+
+.disk-select,
+.header-storage,
+.scan-progress-card,
+.migrator-progress,
+.settings-page article,
+.app-drawer {
+  backdrop-filter: blur(14px);
+}
+
 .settings-page {
   padding-top: 1.5rem;
 }

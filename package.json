@@ -1,0 +1,55 @@
+{
+  "name": "game-system-cleaner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Windows game and system cleaner",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "dist:win": "npm run build && electron-builder --win",
+    "preview": "electron-vite preview",
+    "test": "node --experimental-strip-types --test src/main/disk-storage-analyzer.test.ts src/main/game-discovery.test.ts src/main/uninstaller.test.ts src/main/migrator-service.test.ts src/main/recycle-bin-service.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^45.2.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^3.0.0",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  },
+  "build": {
+    "appId": "com.discans.desktop",
+    "productName": "Discans",
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "requestedExecutionLevel": "requireAdministrator"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "createDesktopShortcut": true
+    }
+  },
+  "allowScripts": {
+    "electron@45.2.2": true
+  }
+}

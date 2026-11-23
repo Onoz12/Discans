@@ -1,0 +1,102 @@
+export type InstalledSoftwareCategory = 'game' | 'desktop-application' | 'microsoft' | 'mod'
+export type InstalledItemKind = 'game' | 'application'
+export type InstalledApplicationSource =
+  | 'registry'
+  | 'steam'
+  | 'epic'
+  | 'gog'
+  | 'xbox'
+  | 'ea'
+  | 'ubisoft'
+  | 'battle-net'
+export type InstallationState = 'installed' | 'orphaned'
+export type CandidateConfidence = 'high' | 'medium' | 'low'
+
+export interface InstalledApplication {
+  id: string
+  name: string
+  publisher: string
+  version: string
+  installLocation: string
+  uninstallCommand: string
+  sizeBytes: number | null
+  kind: InstalledItemKind
+  category: InstalledSoftwareCategory
+  source: InstalledApplicationSource
+  installationState: InstallationState
+}
+
+export interface InstalledApplicationsResult {
+  applications: InstalledApplication[]
+  skippedCount: number
+}
+
+export interface DeepCleanCandidate {
+  id: string
+  type: 'directory' | 'registry-key'
+  path: string
+  sizeBytes: number | null
+  confidence: CandidateConfidence
+  reason: string
+}
+
+export interface DeepCleanScanResult {
+  scanId: string
+  appId: string
+  appName: string
+  candidates: DeepCleanCandidate[]
+  skippedCount: number
+  warning: string
+}
+
+export interface DeepCleanResult {
+  removedCount: number
+  skippedCount: number
+  undoId?: string
+  restoredCount?: number
+  failures: Array<{ path: string; message: string }>
+}
+
+export interface UninstallerApi {
+  listInstalledApplications(): Promise<InstalledApplicationsResult>
+  openInstallLocation(appId: string): Promise<void>
+  launchUninstaller(appId: string): Promise<'launched' | 'cancelled'>
+  scanLeftovers(appId: string): Promise<DeepCleanScanResult>
+  cleanLeftovers(scanId: string, candidateIds: string[]): Promise<DeepCleanResult>
+  undoCleanup(undoId: string): Promise<DeepCleanResult>
+  scanOrphans(): Promise<OrphanScanResult>
+  cleanOrphans(scanId: string, candidateIds: string[]): Promise<OrphanCleanResult>
+  undoOrphanCleanup(undoId: string): Promise<OrphanCleanResult>
+}
+
+export type OrphanCandidateType =
+  | 'directory'
+  | 'registry-key'
+  | 'startup'
+  | 'service'
+
+export type OrphanCandidateConfidence = 'high' | 'medium' | 'low'
+
+export interface OrphanCandidate {
+  id: string
+  type: OrphanCandidateType
+  path: string
+  sizeBytes: number | null
+  confidence: OrphanCandidateConfidence
+  reason: string
+  origin: string
+}
+
+export interface OrphanScanResult {
+  scanId: string
+  candidates: OrphanCandidate[]
+  skippedCount: number
+  warning: string
+}
+
+export interface OrphanCleanResult {
+  removedCount: number
+  skippedCount: number
+  undoId?: string
+  failures: Array<{ path: string; message: string }>
+}

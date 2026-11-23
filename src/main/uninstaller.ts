@@ -674,10 +674,10 @@ export async function cleanApplicationLeftovers(
 
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Seçilen kalıntıları sil',
-    message: `${selected.length} seçili öğe kalıcı olarak silinecek.`,
+    title: 'Seçilen dosyaları temizle',
+    message: `${selected.length} seçili dosya temizlenmek üzere hazır.`,
     detail: selected.map((candidate) => candidate.path).join('\n').slice(0, 3000),
-    buttons: ['Seçilenleri Sil', 'Vazgeç'],
+    buttons: ['Dosyaları Güvenle Temizle', 'Vazgeç'],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -1032,11 +1032,11 @@ export async function cleanOrphanLeftovers(
 
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Yetim kalıntıları temizle',
-    message: `${selected.length} aday işlenecek.`,
+    title: 'Kalan dosyaları temizle',
+    message: `${selected.length} dosya veya kayıt incelenmek üzere hazır.`,
     detail:
       selected.map((candidate) => `${candidate.confidence.toUpperCase()} · ${candidate.path}`).join('\n').slice(0, 3000),
-    buttons: ['Seçili Güvenli Adayları İşle', 'Vazgeç'],
+    buttons: ['Seçili Dosyaları Güvenle Temizle', 'Vazgeç'],
     defaultId: 1,
     cancelId: 1,
     noLink: true

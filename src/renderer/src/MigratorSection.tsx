@@ -203,10 +203,10 @@ export default function MigratorSection() {
         <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">
           Modül 04
         </p>
-        <h1 className="text-4xl font-semibold tracking-tight">Disk Migrator</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">Dosyaları Başka Sürücüye Taşı</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-          Bir klasörü başka bir sürücüye doğrulanmış biçimde kopyalar ve eski konumda Windows
-          Directory Junction oluşturur. İşlem tamamlanana kadar uygulamayı kapatın.
+          Büyük bir klasörü başka diske taşıyın. İçerikler güvenli biçimde doğrulanır ve
+          eski konum oyuncu uygulamaları için çalışmaya devam eder.
         </p>
       </header>
 
@@ -234,8 +234,7 @@ export default function MigratorSection() {
             </button>
           </div>
           <p className="mt-3 text-xs leading-5 text-muted">
-            Kaynak gerçek bir klasör olmalıdır. İçinde junction veya sembolik bağlantı varsa
-            güvenlik için taşıma reddedilir.
+            Gerçek bir oyun veya program klasörü seçin. Özel bağlantılı klasörler güvenlik için taşınmaz.
           </p>
         </article>
 
@@ -344,7 +343,7 @@ export default function MigratorSection() {
 
       {result?.status === 'completed' && (
         <div className="mt-5 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-sm text-accent">
-          Taşıma tamamlandı. Eski konum Directory Junction olarak çalışmaya devam ediyor.
+          Taşıma tamamlandı. Eski konumdan uygulamalar aynı şekilde açılmaya devam edecek.
           {result.warning && <p className="mt-2 whitespace-pre-wrap text-yellow-200">{result.warning}</p>}
         </div>
       )}
@@ -359,9 +358,8 @@ export default function MigratorSection() {
       )}
 
       <footer className="mt-8 border-t border-white/10 pt-5 text-xs leading-5 text-muted">
-        Kaynak, tüm dosyalar hedefte kopyalanıp doğrulanana kadar değiştirilmez. Hata olursa kaynak
-        geri yüklenir; doğrulanmış hedef kopya kurtarma amacıyla bırakılabilir. Junction kaldırılırsa
-        uygulamanın eski yolu çalışmaz.
+        Taşıma başlamadan önce dosyalar kontrol edilir. Bir sorun olursa orijinal klasör korunmaya
+        çalışılır. İşlem sırasında uygulamayı kapatmamanız önerilir.
       </footer>
     </section>
   )

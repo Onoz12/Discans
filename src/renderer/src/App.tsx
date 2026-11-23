@@ -298,14 +298,14 @@ export default function App() {
               disabled={!desktopAvailable || quickActionBusy}
               onClick={() => void handleTempCleanup()}
             >
-              {quickActionBusy ? 'İşleniyor…' : 'Temp Temizliği'}
+              {quickActionBusy ? 'İşleniyor…' : 'Geçici Dosyaları Temizle'}
             </button>
             <button
               className="button-secondary quick-action"
               disabled={!desktopAvailable || quickActionBusy}
               onClick={() => void handleRecycleBin()}
             >
-              Çöp Kutusu Boşaltma
+              Çöp Kutusunu Boşalt
             </button>
           </div>
         </header>
@@ -404,8 +404,8 @@ export default function App() {
                 </span>
               </label>
               <p className="mt-5 border-t border-white/10 pt-4 text-xs leading-5 text-muted">
-                Korunan Windows sistem klasörleri ve erişilemeyen öğeler taramaya dahil edilmez.
-                Tarama sınırlandırılmaz; tamamlanma süresi diskteki dosya sayısına bağlıdır.
+                Windows sistem dosyaları ve okunamayan öğeler tarama sonucuna eklenmez.
+                Tarama süresi, diskteki dosya sayısına göre değişebilir.
               </p>
             </article>
           </section>

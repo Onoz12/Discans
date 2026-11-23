@@ -279,7 +279,7 @@ export default function DiskStorageAnalyzerView({
       },
       {
         key: 'application',
-        label: 'Uygulamalar ve araçlar',
+        label: 'Uygulamalar ve oyun araçları',
         bytes:
           result.categoryBytes.application +
           result.categoryBytes.microsoft +
@@ -300,7 +300,7 @@ export default function DiskStorageAnalyzerView({
       },
       {
         key: 'other',
-        label: 'Diğer',
+        label: 'Diğer dosyalar',
         bytes: result.categoryBytes.other,
         color: '#64748b'
       }
@@ -338,7 +338,7 @@ export default function DiskStorageAnalyzerView({
       : null
   const registryGroups = [
     { key: 'game', label: 'Oyunlar', category: 'game' as const, color: '#a3e635' },
-    { key: 'mod-tool', label: 'Modlar ve araçlar', category: 'mod-tool' as const, color: '#c084fc' },
+    { key: 'mod-tool', label: 'Oyun modları ve araçları', category: 'mod-tool' as const, color: '#c084fc' },
     { key: 'microsoft', label: 'Microsoft uygulamaları', category: 'microsoft' as const, color: '#38bdf8' },
     { key: 'application', label: 'Uygulamalar', category: 'application' as const, color: '#34d399' },
     { key: 'media', label: 'Büyük dosyalar ve medya', category: 'media' as const, color: '#fb923c' }
@@ -350,11 +350,11 @@ export default function DiskStorageAnalyzerView({
         <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">
           Genel bakış
         </p>
-        <h1 className="text-4xl font-semibold tracking-tight">Alanınızı tek ekrandan yönetin.</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">Neler disk alanınızı kullanıyor?</h1>
         <p className="mt-3 max-w-2xl text-muted">
           {selectedPath
-            ? `${selectedPath} diskinin kullanımı ve kayıtlı uygulamalarınız bir arada.`
-            : 'Disk kullanımı ve kayıtlı uygulamalarınız bir arada.'}
+            ? `${selectedPath} üzerindeki büyük alanlar ve uygulamalar burada özetlenir.`
+            : 'Diskteki büyük alanları ve uygulamaları sade bir özetle görün.'}
         </p>
       </div>
 
@@ -370,7 +370,7 @@ export default function DiskStorageAnalyzerView({
               <span className={`scan-status-dot ${busy ? 'is-active' : ''}`} aria-hidden="true" />
               <div>
                 <h2 className="text-sm font-semibold">
-                  {busy ? 'Disk taraması sürüyor' : 'Tarama tamamlandı'}
+                  {busy ? 'Disk inceleniyor' : 'İnceleme tamamlandı'}
                 </h2>
                 <p className="mt-1 text-xs text-muted">
                   {scanPercent === null
@@ -446,12 +446,12 @@ export default function DiskStorageAnalyzerView({
               {result.fileCount.toLocaleString('tr-TR')} dosya · {result.folderCount.toLocaleString('tr-TR')} klasör ·{' '}
               {formatBytes(result.totalBytes)} mantıksal · {formatBytes(result.allocatedTotalBytes)} disk tüketimi
             </span>
-            <span>{result.skippedCount.toLocaleString('tr-TR')} erişilemeyen öğe atlandı</span>
+            <span>{result.skippedCount.toLocaleString('tr-TR')} öğe okunamadı</span>
           </div>
           {result.skippedItems && result.skippedItems.length > 0 && (
             <details className="mb-5 rounded-2xl border border-white/10 bg-panel px-5 py-4">
               <summary className="cursor-pointer text-sm font-medium text-ink">
-                Ayrıntılı atlanan öğeler ({result.skippedItems.length.toLocaleString('tr-TR')} gösteriliyor)
+                Okunamayan öğelerin ayrıntıları ({result.skippedItems.length.toLocaleString('tr-TR')})
               </summary>
               <p className="mt-2 text-xs text-muted">
                 Bu öğeler tarama dışında bırakıldı. Dosya veya klasörler silinmedi.
@@ -591,10 +591,10 @@ export default function DiskStorageAnalyzerView({
             </div>
           </section>
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <SummaryCard label="Toplam alan" value={formatBytes(result.totalBytes)} />
+            <SummaryCard label="Ne kadar yer kaplıyor" value={formatBytes(result.totalBytes)} />
             <SummaryCard label="Dosya" value={result.fileCount.toLocaleString('tr-TR')} />
             <SummaryCard label="Klasör" value={result.folderCount.toLocaleString('tr-TR')} />
-            <SummaryCard label="Atlanan öğe" value={result.skippedCount.toLocaleString('tr-TR')} />
+            <SummaryCard label="Okunamayan öğe" value={result.skippedCount.toLocaleString('tr-TR')} />
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-white/10 bg-panel">
@@ -671,7 +671,7 @@ export default function DiskStorageAnalyzerView({
                         <CategoryBadge category={node.category} />
                         {(node.sparse || node.hardlink) && (
                           <span className="shrink-0 rounded bg-yellow-400/10 px-1.5 py-0.5 text-[10px] text-yellow-200">
-                            {node.sparse ? 'Sparse' : ''}{node.sparse && node.hardlink ? ' · ' : ''}{node.hardlink ? 'Hardlink' : ''}
+                            {node.sparse ? 'Özel dosya' : ''}{node.sparse && node.hardlink ? ' · ' : ''}{node.hardlink ? 'Birden fazla bağlantı' : ''}
                           </span>
                         )}
                       </div>
@@ -729,7 +729,7 @@ export default function DiskStorageAnalyzerView({
         </>
       ) : (
         <div className="rounded-2xl border border-dashed border-white/10 bg-panel/50 px-6 py-12 text-center">
-          <p className="text-lg font-medium">Tarama bekleniyor</p>
+          <p className="text-lg font-medium">İnceleme hazır</p>
           <p className="mt-2 text-sm text-muted">
             Sürücü veya klasör seçip taramayı başlatın. Dosyalar silinmez ya da değiştirilmez.
           </p>

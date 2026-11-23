@@ -634,7 +634,7 @@ app.whenReady().then(() => {
           type: 'warning',
           title: 'Klasörü taşı ve junction oluştur',
           message: 'Taşıma işlemi başlatılsın mı?',
-          detail: `Kaynak: ${details.sourcePath}\nHedef: ${details.targetPath}\nBoyut: ${(details.totalBytes / (1024 ** 3)).toFixed(2)} GB\n\nKopya doğrulandıktan sonra kaynak klasör yerine hedefe yönlenen bir Windows Directory Junction oluşturulacak. İşlem sırasında uygulamayı kapatın.`,
+          detail: `Kaynak: ${details.sourcePath}\nHedef: ${details.targetPath}\nBoyut: ${(details.totalBytes / (1024 ** 3)).toFixed(2)} GB\n\nDosyalar taşındıktan sonra doğrulanacak ve uygulamaların eski yolu güvenli biçimde kullanılmaya devam edecek. İşlem sırasında uygulamayı kapatmayın.`,
           buttons: ['Taşıma İşlemini Başlat', 'Vazgeç'],
           defaultId: 1,
           cancelId: 1,

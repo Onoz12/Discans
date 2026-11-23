@@ -318,7 +318,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
         </button>
         {!compact && (
           <button className="button-secondary" disabled={busy} onClick={() => void handleScanOrphans()}>
-            Bağımsız Yetim Kalıntı Tara
+            Kalan Dosyaları Bul
           </button>
         )}
       </div>
@@ -362,7 +362,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
               {applications.filter((application) => application.source !== 'registry' && application.installationState === 'installed').length}{' '}
               mağaza oyunu ·{' '}
               {applications.filter((application) => application.installationState === 'orphaned').length}{' '}
-              yetim klasör
+              kullanılmayan klasör
             </span>
             <span>
               {filteredApplications.length.toLocaleString('tr-TR')} gösteriliyor
@@ -439,7 +439,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
                   label="Durum"
                   value={
                     selectedApp.installationState === 'orphaned'
-                      ? 'Mağaza kaydı olmayan klasör'
+                      ? 'Kullanılmayan oyun klasörü'
                       : 'Yüklü'
                   }
                 />
@@ -477,10 +477,10 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
                   onClick={() => void handleScanLeftovers()}
                 >
                   {selectedApp.source === 'registry'
-                    ? 'Kalıntıları Tara'
+                    ? 'Kullanılmayan Dosyaları Bul'
                     : selectedApp.installationState === 'orphaned'
-                      ? 'Klasör kalıntılarını tara'
-                      : 'Mağazada kaldırıp listeyi yenileyin'}
+                      ? 'Bu klasörün kalan dosyalarını bul'
+                      : 'Önce bu oyun veya uygulamayı kaldırın'}
                 </button>
               </div>
             </>
@@ -492,7 +492,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
 
       {orphanScan && (
         <section className="mt-5 rounded-2xl border border-yellow-400/20 bg-panel p-5">
-          <h2 className="text-lg font-semibold">Bağımsız Yetim Kalıntılar</h2>
+          <h2 className="text-lg font-semibold">Geriye Kalan Dosyalar</h2>
           <p className="mt-2 text-sm text-muted">{orphanScan.warning}</p>
           {orphanScan.skippedCount > 0 && (
             <p className="mt-1 text-xs text-muted">
@@ -554,7 +554,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
               disabled={busy || selectedOrphanCandidates.length === 0}
               onClick={() => void handleCleanOrphans()}
             >
-              Seçili Yetim Adayları İşle ({selectedOrphanCandidates.length})
+              Seçili Dosyaları İncele ve Temizle ({selectedOrphanCandidates.length})
             </button>
           )}
         </section>
@@ -563,7 +563,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
       {deepClean && (
         <section className="mt-5 rounded-2xl border border-white/10 bg-panel p-5">
           <div className="mb-4">
-            <h2 className="text-lg font-semibold">Deep Clean · {deepClean.appName}</h2>
+            <h2 className="text-lg font-semibold">Kullanılmayan Dosyalar · {deepClean.appName}</h2>
             <p className="mt-1 text-sm text-muted">{deepClean.warning}</p>
             {deepClean.skippedCount > 0 && (
               <p className="mt-1 text-xs text-muted">
@@ -617,7 +617,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
                 disabled={busy || selectedCandidates.length === 0}
                 onClick={() => void handleCleanLeftovers()}
               >
-                Seçilen Kalıntıları Temizle ({selectedCandidates.length})
+                Seçilen Dosyaları Temizle ({selectedCandidates.length})
               </button>
               {selectedCandidates.length > 0 && (
                 <p className="mt-3 text-xs leading-5 text-yellow-200">
@@ -647,7 +647,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
               disabled={busy}
               onClick={() => void handleUndoCleanup()}
             >
-              Geri Al
+              Temizliği Geri Al
             </button>
           )}
           {!error && orphanUndoId && (
@@ -656,7 +656,7 @@ export default function UninstallerSection({ compact = false }: { compact?: bool
               disabled={busy}
               onClick={() => void handleUndoOrphanCleanup()}
             >
-              Yetim Temizliğini Geri Al
+              Kalan Dosyaları Geri Getir
             </button>
           )}
         </div>

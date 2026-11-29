@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
+import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { parseUninstallCommand } from './uninstaller-command.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -33,6 +35,7 @@ foreach ($root in $roots) {
         Version = [string]$item.DisplayVersion
         InstallLocation = [string]$item.InstallLocation
         UninstallCommand = [string]$item.UninstallString
+        DisplayIcon = [string]$item.DisplayIcon
         EstimatedSizeKb = $item.EstimatedSize
       })
     } catch {
@@ -51,6 +54,12 @@ $roots = @(
   'HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node',
   'HKEY_CURRENT_USER\\SOFTWARE',
   'HKEY_CURRENT_USER\\SOFTWARE\\WOW6432Node'
+)
+$uninstallRoots = @(
+  'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKEY_CURRENT_USER\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
 )
 $paths = [System.Collections.Generic.List[string]]::new()
 $skipped = 0
@@ -74,6 +83,17 @@ foreach ($root in $roots) {
     }
   }
 }
+foreach ($root in $uninstallRoots) {
+  $providerPath = "Registry::$root"
+  if (-not (Test-Path -LiteralPath $providerPath)) { continue }
+  try {
+    foreach ($key in (Get-ChildItem -LiteralPath $providerPath -ErrorAction Stop)) {
+      $paths.Add($key.Name)
+    }
+  } catch {
+    $skipped++
+  }
+}
 [pscustomobject]@{ paths = @($paths); skippedCount = $skipped } |
   ConvertTo-Json -Depth 3 -Compress
 `
@@ -85,7 +105,49 @@ export interface RegistryApplicationRecord {
   Version: string
   InstallLocation: string
   UninstallCommand: string
+  DisplayIcon?: string
   EstimatedSizeKb: number | string | null
+}
+
+export async function hasRegistryInstallation(record: RegistryApplicationRecord): Promise<boolean> {
+  const installLocation = record.InstallLocation?.trim().replace(
+    /%([^%]+)%/g,
+    (_match, variable: string) => process.env[variable] ?? process.env[variable.toUpperCase()] ?? _match
+  )
+  if (installLocation) {
+    try {
+      return (await stat(installLocation)).isDirectory()
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+      return code !== 'ENOENT' && code !== 'ENOTDIR'
+    }
+  }
+
+  if (record.UninstallCommand?.trim()) {
+    try {
+      const command = parseUninstallCommand(record.UninstallCommand)
+      return (await stat(command.executable)).isFile()
+    } catch {
+      // Check the display icon before treating an empty install location as stale.
+    }
+  }
+  const iconPath = (record.DisplayIcon ?? '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/,\s*-?\d+$/, '')
+    .replace(
+      /%([^%]+)%/g,
+      (_match, variable: string) => process.env[variable] ?? process.env[variable.toUpperCase()] ?? _match
+    )
+  if (iconPath) {
+    try {
+      return (await stat(iconPath)).isFile()
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+      return code !== 'ENOENT' && code !== 'ENOTDIR'
+    }
+  }
+  return false
 }
 
 export type InstalledSoftwareCategory = 'game' | 'desktop-application' | 'microsoft' | 'mod'

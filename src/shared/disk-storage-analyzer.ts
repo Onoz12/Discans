@@ -98,14 +98,120 @@ export interface DiskStorageProgress {
   startedAt: number
 }
 
+export interface DiskStorageScanOptions {
+  includeHiddenSystem: boolean
+  maxDepth: number
+  excludedFolders: string[]
+}
+
 export interface DiskStorageAnalyzerApi {
   listLocations(): Promise<DiskStorageLocation[]>
   chooseFolder(): Promise<string | null>
-  scan(path: string): Promise<DiskStorageScanSummary>
+  openInExplorer(path: string): Promise<void>
+  removeCategoryItem(path: string): Promise<{
+    status: 'cancelled' | 'quarantined' | 'deleted'
+    recordId?: string
+  }>
+  scan(path: string, options?: DiskStorageScanOptions): Promise<DiskStorageScanSummary>
   getResultChunk(scanId: string, offset: number, limit: number): Promise<DiskStorageNodeRecord[]>
   releaseResult(scanId: string): Promise<void>
   pauseScan(): Promise<void>
   resumeScan(): Promise<void>
   cancelScan(): Promise<void>
   onProgress(callback: (progress: DiskStorageProgress) => void): () => void
+}
+
+const GAME_INFRASTRUCTURE_NAMES = new Set([
+  'program files',
+  'program files (x86)',
+  'steam',
+  'steamapps',
+  'common',
+  'game',
+  'csgo',
+  'riot games',
+  'games',
+  'game library',
+  'game libraries',
+  'epic games',
+  'ea games',
+  'xboxgames',
+  'battle.net',
+  'ubisoft',
+  'gog games'
+])
+
+const GAME_INSTALL_PARENT_NAMES = new Set([
+  'games',
+  'game library',
+  'game libraries',
+  'common',
+  'riot games',
+  'epic games',
+  'ea games',
+  'xboxgames',
+  'battle.net',
+  'ubisoft',
+  'gog games'
+])
+
+const LARGE_FILE_THRESHOLD_BYTES = 100 * 1024 * 1024
+const RAW_GAME_ASSET_EXTENSIONS = new Set(['.wad', '.pak'])
+
+export function normalizeCategoryPath(value: string): string {
+  return value.replace(/\//g, '\\').replace(/[\\]+$/, '').toLocaleLowerCase('en-US')
+}
+
+export function shouldListCategoryStorageNode(
+  category: StorageCategory,
+  node: DiskStorageNode,
+  installedGamePaths: ReadonlySet<string>,
+  discoveredModPaths: ReadonlySet<string>
+): boolean {
+  if (node.type === 'directory') {
+    const normalizedPath = normalizeCategoryPath(node.path)
+    if (category === 'game') {
+      const name = node.name.trim().toLocaleLowerCase('en-US')
+      if (GAME_INFRASTRUCTURE_NAMES.has(name)) return false
+      if (installedGamePaths.has(normalizedPath)) return true
+      const parentName = node.path
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .at(-2)
+        ?.toLocaleLowerCase('en-US')
+      return parentName !== undefined && GAME_INSTALL_PARENT_NAMES.has(parentName)
+    }
+    if (category === 'mod-tool') return discoveredModPaths.has(normalizedPath)
+    if (category === 'media') {
+      return (
+        node.category === 'media' &&
+        !node.children.some(
+          (child) => child.type === 'directory' && child.category === 'media'
+        )
+      )
+    }
+    return false
+  }
+
+  switch (category) {
+    case 'game':
+      return (
+        node.category === 'game' &&
+        !RAW_GAME_ASSET_EXTENSIONS.has(pathExtension(node.name))
+      )
+    case 'mod-tool':
+      return node.category === category
+    case 'application':
+    case 'microsoft':
+      return node.category === category && node.sizeBytes >= LARGE_FILE_THRESHOLD_BYTES
+    case 'media':
+      return node.category === 'media' || node.sizeBytes >= LARGE_FILE_THRESHOLD_BYTES
+    default:
+      return false
+  }
+}
+
+function pathExtension(name: string): string {
+  const extensionIndex = name.lastIndexOf('.')
+  return extensionIndex < 0 ? '' : name.slice(extensionIndex).toLocaleLowerCase('en-US')
 }

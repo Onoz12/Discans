@@ -10,6 +10,10 @@ import {
   listDiskStorageLocations,
   scanDiskStorage
 } from './disk-storage-analyzer.ts'
+import {
+  normalizeCategoryPath,
+  shouldListCategoryStorageNode
+} from '../shared/disk-storage-analyzer.ts'
 import { classifyInstalledSoftware } from './uninstaller-registry.ts'
 
 test('permission and disappearing-entry errors are skipped during traversal', () => {
@@ -87,6 +91,36 @@ test('scanDiskStorage traverses directories beyond the former depth limit', asyn
 
     assert.equal(result.fileCount, 1)
     assert.equal(result.truncated, false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('scanDiskStorage applies configured depth, hidden-entry and exclusion options', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'discans-scan-options-'))
+  try {
+    await mkdir(path.join(root, 'nested', 'deeper'), { recursive: true })
+    await mkdir(path.join(root, 'skip-me'), { recursive: true })
+    await writeFile(path.join(root, 'visible.txt'), 'visible')
+    await writeFile(path.join(root, '.hidden.txt'), 'hidden')
+    await writeFile(path.join(root, 'nested', 'deeper', 'deep.txt'), 'depth')
+    await writeFile(path.join(root, 'skip-me', 'excluded.txt'), 'excluded')
+
+    const limited = await scanDiskStorage(root, undefined, {
+      maxDepth: 1,
+      excludedFolders: ['skip-me']
+    })
+    assert.equal(limited.truncated, true)
+    assert.equal(limited.fileCount, 1)
+    assert.ok(limited.skippedItems.some((item) => item.path.endsWith('skip-me')))
+
+    const inclusive = await scanDiskStorage(root, undefined, {
+      includeHiddenSystem: true,
+      excludedFolders: ['skip-me']
+    })
+    assert.equal(inclusive.fileCount, 3)
+    assert.equal(inclusive.children.some((node) => node.name === '.hidden.txt'), true)
+    assert.equal(inclusive.children.some((node) => node.name === 'skip-me'), false)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -224,6 +258,130 @@ test('classifyStoragePath recognizes games, apps, Microsoft files, mods, documen
   assert.equal(classifyStoragePath('D:\\Games\\Example\\Mods\\Turkish Patch\\yama.txt'), 'mod-tool')
   assert.equal(classifyStoragePath('C:\\Users\\User\\Documents\\report.pdf'), 'document')
   assert.equal(classifyStoragePath('C:\\Users\\User\\Pictures\\photo.jpg'), 'media')
+})
+
+test('category storage filters hide game infrastructure and show meaningful install folders', () => {
+  const installedGamePaths = new Set([
+    normalizeCategoryPath('D:\\SteamLibrary\\steamapps\\common\\Counter-Strike 2')
+  ])
+  const noModPaths = new Set<string>()
+  const directory = (name: string, parent: string): Parameters<typeof shouldListCategoryStorageNode>[1] => ({
+    name,
+    path: `${parent}\\${name}`,
+    type: 'directory',
+    sizeBytes: 10,
+    allocatedSizeBytes: 10,
+    sparse: false,
+    compressed: null,
+    hardlink: false,
+    fileCount: 1,
+    folderCount: 0,
+    category: 'game',
+    children: []
+  })
+
+  for (const name of [
+    'Program Files (x86)',
+    'Steam',
+    'steamapps',
+    'common',
+    'game',
+    'csgo',
+    'Riot Games'
+  ]) {
+    assert.equal(
+      shouldListCategoryStorageNode(
+        'game',
+        directory(name, 'D:\\SteamLibrary'),
+        installedGamePaths,
+        noModPaths
+      ),
+      false,
+      `${name} is infrastructure, not a game name`
+    )
+  }
+  assert.equal(
+    shouldListCategoryStorageNode(
+      'game',
+      directory('Counter-Strike 2', 'D:\\SteamLibrary\\steamapps\\common'),
+      installedGamePaths,
+      noModPaths
+    ),
+    true
+  )
+  assert.equal(
+    shouldListCategoryStorageNode(
+      'game',
+      directory('League of Legends', 'C:\\Riot Games'),
+      installedGamePaths,
+      noModPaths
+    ),
+    true
+  )
+  for (const name of ['pakchunk0-Windows.pak', 'level.wad']) {
+    assert.equal(
+      shouldListCategoryStorageNode(
+        'game',
+        {
+          ...directory(name, 'D:\\SteamLibrary\\steamapps\\common\\Counter-Strike 2'),
+          type: 'file'
+        },
+        installedGamePaths,
+        noModPaths
+      ),
+      false,
+      `${name} is raw game data, not a meaningful game entry`
+    )
+  }
+})
+
+test('category storage filters keep curated mod folders and limit app noise', () => {
+  const largeFile: Parameters<typeof shouldListCategoryStorageNode>[1] = {
+    name: 'runtime.dll',
+    path: 'C:\\Program Files\\Example\\runtime.dll',
+    type: 'file',
+    sizeBytes: 150 * 1024 * 1024,
+    allocatedSizeBytes: 150 * 1024 * 1024,
+    sparse: false,
+    compressed: null,
+    hardlink: false,
+    fileCount: 1,
+    folderCount: 0,
+    category: 'application',
+    children: []
+  }
+  const modFolder: Parameters<typeof shouldListCategoryStorageNode>[1] = {
+    ...largeFile,
+    name: 'Mods',
+    path: 'D:\\Games\\Example\\Mods',
+    type: 'directory',
+    category: 'mod-tool',
+    children: []
+  }
+  const curatedModPaths = new Set([normalizeCategoryPath(modFolder.path)])
+  const noGamePaths = new Set<string>()
+
+  assert.equal(
+    shouldListCategoryStorageNode('mod-tool', modFolder, noGamePaths, curatedModPaths),
+    true
+  )
+  assert.equal(
+    shouldListCategoryStorageNode(
+      'mod-tool',
+      { ...modFolder, name: 'Random', path: 'D:\\Games\\Example\\Random' },
+      noGamePaths,
+      curatedModPaths
+    ),
+    false
+  )
+  assert.equal(
+    shouldListCategoryStorageNode('application', { ...largeFile, sizeBytes: 5 }, noGamePaths, curatedModPaths),
+    false
+  )
+  assert.equal(
+    shouldListCategoryStorageNode('application', largeFile, noGamePaths, curatedModPaths),
+    true
+  )
 })
 
 test('scanDiskStorage aggregates category byte totals for breakdown bar', async () => {

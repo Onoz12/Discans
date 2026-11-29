@@ -9,8 +9,10 @@ export type InstalledApplicationSource =
   | 'ea'
   | 'ubisoft'
   | 'battle-net'
+  | 'riot'
 export type InstallationState = 'installed' | 'orphaned'
 export type CandidateConfidence = 'high' | 'medium' | 'low'
+export type LeftoverScanDepth = 'safe' | 'medium' | 'advanced'
 
 export interface InstalledApplication {
   id: string
@@ -24,6 +26,8 @@ export interface InstalledApplication {
   category: InstalledSoftwareCategory
   source: InstalledApplicationSource
   installationState: InstallationState
+  iconCandidate?: string
+  sizeNote?: string
 }
 
 export interface InstalledApplicationsResult {
@@ -33,7 +37,7 @@ export interface InstalledApplicationsResult {
 
 export interface DeepCleanCandidate {
   id: string
-  type: 'directory' | 'registry-key'
+  type: 'file' | 'directory' | 'registry-key'
   path: string
   sizeBytes: number | null
   confidence: CandidateConfidence
@@ -47,6 +51,7 @@ export interface DeepCleanScanResult {
   candidates: DeepCleanCandidate[]
   skippedCount: number
   warning: string
+  depth: LeftoverScanDepth
 }
 
 export interface DeepCleanResult {
@@ -61,8 +66,12 @@ export interface UninstallerApi {
   listInstalledApplications(): Promise<InstalledApplicationsResult>
   openInstallLocation(appId: string): Promise<void>
   getApplicationIcon(appId: string): Promise<string | null>
-  launchUninstaller(appId: string): Promise<'launched' | 'cancelled'>
-  scanLeftovers(appId: string): Promise<DeepCleanScanResult>
+  launchUninstaller(appId: string): Promise<{
+    status: 'launched' | 'cancelled'
+    registryBackupCreated: boolean
+  }>
+  scanLeftovers(appId: string, depth?: LeftoverScanDepth): Promise<DeepCleanScanResult>
+  onUninstallComplete(callback: (appId: string) => void): () => void
   cleanLeftovers(scanId: string, candidateIds: string[]): Promise<DeepCleanResult>
   undoCleanup(undoId: string): Promise<DeepCleanResult>
   scanOrphans(): Promise<OrphanScanResult>

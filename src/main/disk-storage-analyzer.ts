@@ -13,9 +13,10 @@ import type {
 interface DirectoryToScan {
   path: string
   node: DiskStorageNode
+  depth: number
 }
 
-const PROGRESS_INTERVAL_MS = 100
+const PROGRESS_INTERVAL_MS = 250
 
 function compareNodesBySize(left: DiskStorageNode, right: DiskStorageNode): number {
   return right.sizeBytes - left.sizeBytes || left.name.localeCompare(right.name)
@@ -226,6 +227,9 @@ export async function scanDiskStorage(
   controls?: {
     isCancelled?: () => boolean
     waitWhilePaused?: () => Promise<void>
+    includeHiddenSystem?: boolean
+    maxDepth?: number
+    excludedFolders?: string[]
   }
 ): Promise<DiskStorageResult> {
   if (typeof requestedPath !== 'string' || requestedPath.trim() === '') {
@@ -252,8 +256,13 @@ export async function scanDiskStorage(
     category: 'other',
     children: []
   }
-  const pending: DirectoryToScan[] = [{ path: rootPath, node: root }]
+  const pending: DirectoryToScan[] = [{ path: rootPath, node: root, depth: 0 }]
+  const excludedPaths = (controls?.excludedFolders ?? [])
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  let truncated = false
   const visitedPaths = new Set([normalizeVisitedPath(rootPath)])
+  const seenHardlinks = new Set<string>()
   const nodesInTraversalOrder = [root]
   const categoryTotalsByNode = new Map<DiskStorageNode, DiskStorageResult['categoryBytes']>()
   let scannedEntries = 0
@@ -329,17 +338,36 @@ export async function scanDiskStorage(
         scannedEntries += 1
         notifyProgress(path.join(current.path, entry.name))
 
+        const entryPath = path.join(current.path, entry.name)
         if (entry.isSymbolicLink()) {
           recordSkippedItem(path.join(current.path, entry.name))
           continue
         }
 
-        if (entry.isDirectory() && isExcludedSystemDirectory(current.path, entry.name)) {
-          recordSkippedItem(path.join(current.path, entry.name))
+        if (
+          !controls?.includeHiddenSystem &&
+          (entry.name.startsWith('.') ||
+            (entry.isDirectory() && isExcludedSystemDirectory(current.path, entry.name)))
+        ) {
+          recordSkippedItem(entryPath)
           continue
         }
 
-        const entryPath = path.join(current.path, entry.name)
+        const normalizedEntryPath = normalizeVisitedPath(entryPath)
+        const excluded = excludedPaths.some((excludedFolder) => {
+          const normalized = normalizeVisitedPath(path.resolve(excludedFolder))
+          return (
+            normalizedEntryPath === normalized ||
+            normalizedEntryPath.startsWith(`${normalized}${path.sep}`) ||
+            (!path.isAbsolute(excludedFolder) &&
+              entry.name.toLocaleLowerCase('en-US') === excludedFolder.toLocaleLowerCase('en-US'))
+          )
+        })
+        if (excluded) {
+          recordSkippedItem(entryPath)
+          continue
+        }
+
         try {
           const info = await lstat(entryPath)
           if (info.isSymbolicLink()) {
@@ -372,11 +400,21 @@ export async function scanDiskStorage(
           }
           current.node.children.push(directoryNode)
           nodesInTraversalOrder.push(directoryNode)
-          pending.push({ path: canonicalPath, node: directoryNode })
+          if (controls?.maxDepth && current.depth >= controls.maxDepth) {
+            truncated = true
+            recordSkippedItem(entryPath)
+          } else {
+            pending.push({ path: canonicalPath, node: directoryNode, depth: current.depth + 1 })
+          }
         } else if (info.isFile()) {
           scannedFiles += 1
           scannedBytes += info.size
-          const statWithBlocks = info as typeof info & { blocks?: number; blksize?: number }
+          const statWithBlocks = info as typeof info & {
+            blocks?: number
+            blksize?: number
+            ino?: number | bigint
+            dev?: number | bigint
+          }
           const reportedAllocated =
             typeof statWithBlocks.blocks === 'number' &&
             typeof statWithBlocks.blksize === 'number' &&
@@ -384,16 +422,25 @@ export async function scanDiskStorage(
               ? statWithBlocks.blocks * statWithBlocks.blksize
               : info.size
           const hardlink = typeof info.nlink === 'number' && info.nlink > 1
-          const allocatedSizeBytes = hardlink
-            ? 0
-            : Math.min(info.size, Math.max(0, reportedAllocated))
+          let allocatedSizeBytes = Math.min(info.size, Math.max(0, reportedAllocated))
+          if (hardlink) {
+            const identity =
+              statWithBlocks.ino !== undefined && statWithBlocks.dev !== undefined
+                ? `${String(statWithBlocks.dev)}:${String(statWithBlocks.ino)}`
+                : `${entryPath.toLocaleLowerCase('en-US')}:${info.nlink}`
+            if (seenHardlinks.has(identity)) {
+              allocatedSizeBytes = 0
+            } else {
+              seenHardlinks.add(identity)
+            }
+          }
           const file: DiskStorageNode = {
             name: entry.name,
             path: entryPath,
             type: 'file',
             sizeBytes: info.size,
             allocatedSizeBytes,
-            sparse: allocatedSizeBytes < info.size,
+            sparse: !hardlink && allocatedSizeBytes < info.size,
             compressed: null,
             hardlink,
             fileCount: 1,
@@ -495,7 +542,7 @@ export async function scanDiskStorage(
     folderCount: root.folderCount,
     skippedCount,
     skippedItems,
-    truncated: false,
+    truncated,
     categoryBytes,
     driveTotalBytes,
     driveFreeBytes,

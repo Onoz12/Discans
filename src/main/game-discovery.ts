@@ -11,8 +11,10 @@ export interface DiscoveredStoreGame {
   name: string
   publisher: string
   installLocation: string
-  source: 'steam' | 'epic' | 'gog' | 'xbox' | 'ea' | 'ubisoft' | 'battle-net'
+  source: 'steam' | 'epic' | 'gog' | 'xbox' | 'ea' | 'ubisoft' | 'battle-net' | 'riot'
   installationState: 'installed' | 'orphaned'
+  iconCandidate?: string
+  sizeBytes?: number
 }
 
 interface DiscoveryResult {
@@ -114,6 +116,27 @@ async function existingDirectory(directoryPath: string): Promise<string | null> 
   }
 }
 
+async function findLocalIconCandidate(directoryPath: string): Promise<string | undefined> {
+  try {
+    const entries = await readdir(directoryPath, { withFileTypes: true })
+    const candidates = entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(directoryPath, entry.name))
+    const icons = candidates.filter((candidate) =>
+      /\.(?:ico|png|jpg|jpeg)$/i.test(candidate)
+    )
+    const shortcuts = candidates.filter((candidate) =>
+      /\.(?:lnk|url)$/i.test(candidate)
+    )
+    const executables = candidates.filter((candidate) =>
+      /\.(?:exe|dll)$/i.test(candidate)
+    )
+    return [...icons, ...shortcuts, ...executables][0]
+  } catch {
+    return undefined
+  }
+}
+
 async function discoverSteamGames(): Promise<DiscoveryResult> {
   const { roots, skippedCount: initialSkippedCount } = await findSteamRoots()
   let skippedCount = initialSkippedCount
@@ -143,6 +166,7 @@ async function discoverSteamGames(): Promise<DiscoveryResult> {
         const gameName = manifest.get('name')?.trim()
         const installDirectory = manifest.get('installdir')?.trim()
         const appId = manifest.get('appid')?.trim() || appMatch[1]
+        const sizeOnDisk = Number(manifest.get('SizeOnDisk') ?? 0)
         if (!gameName || !installDirectory || path.basename(installDirectory) !== installDirectory) {
           skippedCount += 1
           hasUnreadableManifest = true
@@ -162,7 +186,9 @@ async function discoverSteamGames(): Promise<DiscoveryResult> {
           publisher: 'Steam',
           installLocation,
           source: 'steam',
-          installationState: 'installed'
+          installationState: 'installed',
+          iconCandidate: await findLocalIconCandidate(installLocation),
+          sizeBytes: Number.isFinite(sizeOnDisk) && sizeOnDisk > 0 ? sizeOnDisk : undefined
         })
       } catch {
         skippedCount += 1
@@ -267,7 +293,8 @@ async function discoverEpicGames(): Promise<DiscoveryResult> {
         publisher: 'Epic Games',
         installLocation,
         source: 'epic',
-        installationState: 'installed'
+        installationState: 'installed',
+        iconCandidate: await findLocalIconCandidate(installLocation)
       })
     } catch {
       skippedCount += 1
@@ -285,7 +312,7 @@ function uniqueGames(games: DiscoveredStoreGame[]): DiscoveredStoreGame[] {
 }
 
 async function discoverKnownLauncherGames(
-  source: 'gog' | 'xbox' | 'ea' | 'ubisoft' | 'battle-net',
+  source: 'gog' | 'xbox' | 'ea' | 'ubisoft' | 'battle-net' | 'riot',
   publisher: string,
   roots: string[]
 ): Promise<DiscoveryResult> {
@@ -310,7 +337,8 @@ async function discoverKnownLauncherGames(
           publisher,
           installLocation,
           source,
-          installationState: 'installed'
+          installationState: 'installed',
+          iconCandidate: await findLocalIconCandidate(installLocation)
         })
       }
     } catch (error) {
@@ -326,7 +354,7 @@ async function discoverOtherStoreGames(): Promise<DiscoveryResult> {
   const programFiles = process.env.ProgramFiles
   const programFilesX86 = process.env['ProgramFiles(x86)']
   const programData = process.env.ProgramData || process.env.PROGRAMDATA || 'C:\\ProgramData'
-  const roots: Record<'gog' | 'xbox' | 'ea' | 'ubisoft' | 'battle-net', { publisher: string; roots: string[] }> = {
+  const roots: Record<'gog' | 'xbox' | 'ea' | 'ubisoft' | 'battle-net' | 'riot', { publisher: string; roots: string[] }> = {
     gog: {
       publisher: 'GOG',
       roots: [
@@ -360,6 +388,10 @@ async function discoverOtherStoreGames(): Promise<DiscoveryResult> {
         path.join(programFilesX86 || 'C:\\Program Files (x86)', 'Battle.net'),
         path.join(programFiles || 'C:\\Program Files', 'Battle.net')
       ]
+    },
+    riot: {
+      publisher: 'Riot Games',
+      roots: ['C:\\Riot Games']
     }
   }
 

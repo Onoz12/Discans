@@ -7,6 +7,7 @@ import type {
 } from '../shared/disk-storage-analyzer'
 import type { UninstallerApi } from '../shared/uninstaller'
 import type { MigratorApi, MigrationProgress } from '../shared/migrator'
+import type { AppSettingsApi } from '../shared/app-settings'
 
 const quickCleanerApi: QuickCleanerApi = {
   scanTemp: () => ipcRenderer.invoke('quick-cleaner:scan-temp'),
@@ -20,6 +21,10 @@ contextBridge.exposeInMainWorld('quickCleaner', quickCleanerApi)
 const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   listLocations: () => ipcRenderer.invoke('disk-storage-analyzer:list-locations'),
   chooseFolder: () => ipcRenderer.invoke('disk-storage-analyzer:choose-folder'),
+  openInExplorer: (itemPath) =>
+    ipcRenderer.invoke('disk-storage-analyzer:open-in-explorer', itemPath),
+  removeCategoryItem: (itemPath) =>
+    ipcRenderer.invoke('disk-storage-analyzer:remove-category-item', itemPath),
   scan: (folderPath) => ipcRenderer.invoke('disk-storage-analyzer:scan', folderPath),
   getResultChunk: (scanId, offset, limit): Promise<DiskStorageNodeRecord[]> =>
     ipcRenderer.invoke('disk-storage-analyzer:get-result-chunk', scanId, offset, limit),
@@ -44,7 +49,13 @@ const uninstallerApi: UninstallerApi = {
   getApplicationIcon: (appId) =>
     ipcRenderer.invoke('uninstaller:get-icon', appId),
   launchUninstaller: (appId) => ipcRenderer.invoke('uninstaller:launch', appId),
-  scanLeftovers: (appId) => ipcRenderer.invoke('uninstaller:scan-leftovers', appId),
+  scanLeftovers: (appId, depth) =>
+    ipcRenderer.invoke('uninstaller:scan-leftovers', appId, depth),
+  onUninstallComplete: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, appId: string) => callback(appId)
+    ipcRenderer.on('uninstaller:completed', listener)
+    return () => ipcRenderer.removeListener('uninstaller:completed', listener)
+  },
   cleanLeftovers: (scanId, candidateIds) =>
     ipcRenderer.invoke('uninstaller:clean-leftovers', scanId, candidateIds),
   undoCleanup: (undoId) => ipcRenderer.invoke('uninstaller:undo-cleanup', undoId),
@@ -73,3 +84,20 @@ const migratorApi: MigratorApi = {
 }
 
 contextBridge.exposeInMainWorld('migrator', migratorApi)
+
+const appSettingsApi: AppSettingsApi = {
+  get: () => ipcRenderer.invoke('app-settings:get'),
+  update: (settings) => ipcRenderer.invoke('app-settings:update', settings),
+  quarantine: {
+    list: () => ipcRenderer.invoke('quarantine:list'),
+    restore: (recordId) => ipcRenderer.invoke('quarantine:restore', recordId),
+    delete: async (recordId) => {
+      await ipcRenderer.invoke('quarantine:delete', recordId)
+    },
+    cleanOlderThan: (retentionDays) =>
+      ipcRenderer.invoke('quarantine:clean-expired', retentionDays),
+    clear: () => ipcRenderer.invoke('quarantine:clear')
+  }
+}
+
+contextBridge.exposeInMainWorld('appSettings', appSettingsApi)

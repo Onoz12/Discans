@@ -1,9 +1,20 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, readdir, realpath } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { lstat, readdir, realpath, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
+import { promisify } from 'node:util'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Notification,
+  shell,
+  type IpcMainInvokeEvent
+} from 'electron'
 import type { TempCleanResult, TempScanResult } from '../shared/quick-cleaner'
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '../shared/app-settings'
 import type {
   DiskStorageNode,
   DiskStorageNodeRecord,
@@ -21,9 +32,15 @@ import {
 import type { MigrationProgress, MigrationRequest } from '../shared/migrator'
 import {
   clearRecycleBin,
+  estimateRecycleBinBytes,
   quarantineItems,
-  restoreQuarantineRecord
+  restoreQuarantineRecord,
+  listQuarantineRecords,
+  permanentlyDeleteQuarantineRecord,
+  cleanExpiredQuarantineRecords,
+  clearQuarantineRecords
 } from './recycle-bin-service'
+import { loadAppSettings, saveAppSettings } from './app-settings-store'
 import {
   cleanApplicationLeftovers,
   getInstalledApplicationIcon,
@@ -38,9 +55,24 @@ import {
 } from './uninstaller'
 import { discoverModFolders } from './game-discovery'
 
+const execFileAsync = promisify(execFile)
 const RECENT_FILE_AGE_MS = 24 * 60 * 60 * 1000
 const PREVIEW_LIMIT = 8
 const DISK_SCAN_CHUNK_SIZE = 8192
+const DISK_PROGRESS_SEND_INTERVAL_MS = 400
+
+function formatByteEstimate(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB']
+  let value = bytes / 1024
+  let unitIndex = 0
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024
+    unitIndex += 1
+  }
+  return `${value.toFixed(1)} ${units[unitIndex]}`
+}
 
 interface ScannedFile {
   absolutePath: string
@@ -60,9 +92,46 @@ let diskScanRunning = false
 let diskScanPaused = false
 let diskScanCancelled = false
 let mainWindow: BrowserWindow | undefined
+let appSettings: AppSettings = DEFAULT_APP_SETTINGS
 let diskScanCache:
   | { scanId: string; summary: DiskStorageScanSummary; nodes: DiskStorageNode[] }
   | undefined
+
+function notifyDiskScan(status: 'completed' | 'cancelled' | 'failed'): void {
+  if (!appSettings.notifyScanComplete) return
+  const body =
+    status === 'completed'
+      ? 'Disk taraması tamamlandı.'
+      : status === 'cancelled'
+        ? 'Disk taraması durduruldu.'
+        : 'Disk taraması tamamlanamadı.'
+
+  try {
+    if (Notification.isSupported()) {
+      new Notification({ title: 'Discans', body, silent: true }).show()
+    } else {
+      console.warn('Bu sistem masaüstü bildirimlerini desteklemiyor.')
+    }
+  } catch (error) {
+    console.warn('Disk taraması bildirimi gösterilemedi.', error)
+  }
+
+  if (process.platform === 'win32') {
+    void execFileAsync(
+      'powershell.exe',
+      [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '[System.Media.SystemSounds]::Asterisk.Play()'
+      ],
+      { timeout: 5000, windowsHide: true }
+    ).catch((error: unknown) => {
+      console.warn('Disk taraması tamamlanma sesi çalınamadı.', error)
+    })
+  }
+}
 
 function createFileSummaries(): StorageCategoryFileSummaries {
   const createSummary = () => ({ count: 0, largeFileBytes: 0, topFiles: [] })
@@ -188,12 +257,17 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
 
   const { root, files } = currentSnapshot.scan
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
+  const useQuarantine = appSettings.preferQuarantine
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
     title: 'Geçici dosyaları temizle',
     message: `${files.length} dosya silinecek.`,
-    detail: `${(totalBytes / (1024 * 1024)).toFixed(1)} MB. Son 24 saatte değiştirilen dosyalar ve klasörler korunur. Bu işlem geri alınamaz.`,
-    buttons: ['Temizle', 'Vazgeç'],
+    detail: `Yaklaşık boyut: ${formatByteEstimate(totalBytes)}. Son 24 saatte değiştirilen dosyalar ve klasörler korunur. ${
+      useQuarantine
+        ? 'Dosyalar karantinaya alınır ve geri yüklenebilir.'
+        : 'Karantina kapalı olduğu için dosyalar kalıcı olarak silinir ve geri alınamaz.'
+    }`,
+    buttons: [useQuarantine ? 'Karantinaya Al' : 'Kalıcı Olarak Sil', 'Vazgeç'],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -242,6 +316,18 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
   if (itemsToQuarantine.length === 0) {
     return { status: 'completed', deletedFiles: 0, deletedBytes: 0, skippedFiles }
   }
+  if (!useQuarantine) {
+    for (const item of itemsToQuarantine) {
+      try {
+        await rm(item.path, { force: false })
+        deletedFiles += 1
+        deletedBytes += files.find((file) => file.absolutePath === item.path)?.size ?? 0
+      } catch {
+        skippedFiles += 1
+      }
+    }
+    return { status: 'completed', deletedFiles, deletedBytes, skippedFiles }
+  }
   try {
     const record = await quarantineItems(itemsToQuarantine)
     deletedFiles = record.entries.length
@@ -276,11 +362,24 @@ async function emptyRecycleBin(window: BrowserWindow): Promise<'completed' | 'ca
     throw new Error('Çöp Kutusu temizliği şu anda yalnızca Windows üzerinde destekleniyor.')
   }
 
+  let estimatedBytes: number | null = null
+  try {
+    estimatedBytes = await estimateRecycleBinBytes()
+  } catch (error) {
+    console.warn('Çöp Kutusu boyut tahmini alınamadı.', error)
+  }
+  const sizeDetail =
+    estimatedBytes === null
+      ? 'Tahmini boyut hesaplanamadı.'
+      : estimatedBytes === 0
+        ? 'Tahmini boyut: 0 B (Çöp Kutusu boş görünüyor).'
+        : `Tahmini boyut: ${formatByteEstimate(estimatedBytes)}.`
+
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
     title: 'Çöp Kutusunu boşalt',
     message: 'Windows Çöp Kutusu kalıcı olarak boşaltılacak.',
-    detail: 'Bu işlem geri alınamaz. Devam etmek istiyor musunuz?',
+    detail: `${sizeDetail} Bu işlem geri alınamaz. Devam etmek istiyor musunuz?`,
     buttons: ['Çöp Kutusunu Boşalt', 'Vazgeç'],
     defaultId: 1,
     cancelId: 1,
@@ -293,12 +392,146 @@ async function emptyRecycleBin(window: BrowserWindow): Promise<'completed' | 'ca
   return 'completed'
 }
 
+async function openDiskItemInExplorer(value: unknown): Promise<void> {
+  if (
+    process.platform !== 'win32' ||
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > 32_767 ||
+    !path.isAbsolute(value)
+  ) {
+    throw new Error('Dosya Gezgini için yol geçersiz.')
+  }
+
+  let resolvedPath: string
+  let itemInfo
+  try {
+    const requestedInfo = await lstat(value)
+    if (requestedInfo.isSymbolicLink()) throw new Error('Sembolik bağlantı açılamaz.')
+    resolvedPath = await realpath(value)
+    itemInfo = await lstat(resolvedPath)
+  } catch (error) {
+    throw new Error(
+      `Dosya veya klasör açılamadı: ${
+        error instanceof Error ? error.message : 'Bilinmeyen hata'
+      }`
+    )
+  }
+
+  if (itemInfo.isDirectory()) {
+    const failure = await shell.openPath(resolvedPath)
+    if (failure) throw new Error(`Klasör Dosya Gezgini'nde açılamadı: ${failure}`)
+    return
+  }
+  if (!itemInfo.isFile()) throw new Error('Yol bir dosya veya klasör değil.')
+  shell.showItemInFolder(resolvedPath)
+}
+
+function isWithinOrEqual(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate)
+  return (
+    relative === '' ||
+    (relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  )
+}
+
+async function removeCategoryItem(
+  value: unknown,
+  window: BrowserWindow
+): Promise<{ status: 'cancelled' | 'quarantined' | 'deleted'; recordId?: string }> {
+  if (
+    process.platform !== 'win32' ||
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > 32_767 ||
+    !path.isAbsolute(value)
+  ) {
+    throw new Error('Silinecek kategori öğesinin yolu geçersiz.')
+  }
+
+  const requestedPath = path.resolve(value)
+  let resolvedPath: string
+  let itemType: 'directory' | 'file'
+  try {
+    const info = await lstat(requestedPath)
+    if (info.isSymbolicLink()) throw new Error('Sembolik bağlantılar buradan kaldırılamaz.')
+    if (!info.isDirectory() && !info.isFile()) {
+      throw new Error('Yol bir dosya veya klasör değil.')
+    }
+    resolvedPath = await realpath(requestedPath)
+    itemType = info.isDirectory() ? 'directory' : 'file'
+  } catch (error) {
+    throw new Error(
+      `Kategori öğesi doğrulanamadı: ${
+        error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
+      }`
+    )
+  }
+
+  const driveRoot = path.parse(resolvedPath).root
+  const localAppData =
+    process.env.LOCALAPPDATA ||
+    process.env.APPDATA ||
+    path.join(os.homedir(), 'AppData', 'Local')
+  const protectedRoots = [
+    driveRoot,
+    process.env.SystemRoot || path.join(driveRoot, 'Windows'),
+    app.getPath('userData'),
+    path.join(localAppData, 'Discans', 'Quarantine')
+  ]
+  if (protectedRoots.some((root) => isWithinOrEqual(path.resolve(root), resolvedPath))) {
+    throw new Error('Sistem, uygulama veya karantina klasörleri kategori penceresinden kaldırılamaz.')
+  }
+
+  const useQuarantineFirst = appSettings.preferQuarantine
+  const buttons = useQuarantineFirst
+    ? ['Karantinaya Al', 'Kalıcı Olarak Sil', 'Vazgeç']
+    : ['Kalıcı Olarak Sil', 'Karantinaya Al', 'Vazgeç']
+  const confirmation = await dialog.showMessageBox(window, {
+    type: 'warning',
+    title: 'Öğe kaldırma onayı',
+    message: `${itemType === 'directory' ? 'Klasör' : 'Dosya'} kaldırılacak`,
+    detail:
+      `${resolvedPath}\n\n` +
+      'Klasör seçildiyse içeriğiyle birlikte işlenir. Karantina geri alınabilir; kalıcı silme geri alınamaz. ' +
+      'Paylaşılan oyun veya uygulama bileşenlerini kaldırmadığınızdan emin olun.',
+    buttons,
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  })
+
+  if (confirmation.response === 2) return { status: 'cancelled' }
+  const quarantineSelected = useQuarantineFirst
+    ? confirmation.response === 0
+    : confirmation.response === 1
+
+  const currentInfo = await lstat(requestedPath)
+  if (
+    currentInfo.isSymbolicLink() ||
+    (itemType === 'directory' ? !currentInfo.isDirectory() : !currentInfo.isFile()) ||
+    (await realpath(requestedPath)) !== resolvedPath
+  ) {
+    throw new Error('Öğe onay sırasında değişti; lütfen kategoriyi yeniden tarayın.')
+  }
+
+  if (quarantineSelected) {
+    const record = await quarantineItems([{ path: resolvedPath, type: itemType }])
+    return { status: 'quarantined', recordId: record.id }
+  }
+
+  await rm(resolvedPath, { recursive: itemType === 'directory', force: false })
+  return { status: 'deleted' }
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    minWidth: 820,
-    minHeight: 620,
+    width: 1440,
+    height: 900,
+    minWidth: 1366,
+    minHeight: 720,
     backgroundColor: '#0d1117',
     title: 'Discans',
     webPreferences: {
@@ -308,6 +541,22 @@ function createWindow(): BrowserWindow {
       sandbox: true
     }
   })
+
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const externalUrl = new URL(url)
+      if (externalUrl.protocol === 'https:') {
+        void shell.openExternal(externalUrl.href).catch((error: unknown) => {
+          console.error('Dış bağlantı varsayılan tarayıcıda açılamadı.', error)
+        })
+      }
+    } catch (error) {
+      console.error('Dış bağlantı geçerli bir URL değil.', error)
+    }
+    return { action: 'deny' }
+  })
+
+  applyWindowStartupBehavior(window, appSettings.windowStartupBehavior)
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void window.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -320,6 +569,19 @@ function createWindow(): BrowserWindow {
     if (mainWindow === window) mainWindow = undefined
   })
   return window
+}
+
+function applyWindowStartupBehavior(
+  window: BrowserWindow,
+  behavior: AppSettings['windowStartupBehavior']
+): void {
+  if (behavior === 'fullscreen') {
+    window.setFullScreen(true)
+    return
+  }
+  window.setFullScreen(false)
+  if (behavior === 'maximized') window.maximize()
+  else window.unmaximize()
 }
 
 function getMainWindow(): BrowserWindow {
@@ -341,8 +603,50 @@ function requireTrustedInvoke(event: IpcMainInvokeEvent): BrowserWindow {
   return window
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const settingsPath = path.join(app.getPath('userData'), 'settings.json')
+  try {
+    appSettings = await loadAppSettings(settingsPath)
+  } catch (error) {
+    console.error('Discans ayarları yüklenemedi; varsayılan ayarlar kullanılacak.', error)
+    appSettings = DEFAULT_APP_SETTINGS
+  }
+  if (process.platform === 'win32') app.setAppUserModelId('com.discans.desktop')
   createWindow()
+
+  ipcMain.handle('app-settings:get', (event) => {
+    requireTrustedInvoke(event)
+    return appSettings
+  })
+  ipcMain.handle('app-settings:update', async (event, settings: unknown) => {
+    const window = requireTrustedInvoke(event)
+    appSettings = await saveAppSettings(settingsPath, settings)
+    applyWindowStartupBehavior(window, appSettings.windowStartupBehavior)
+    return appSettings
+  })
+  ipcMain.handle('quarantine:list', (event) => {
+    requireTrustedInvoke(event)
+    return listQuarantineRecords()
+  })
+  ipcMain.handle('quarantine:restore', (event, recordId: unknown) => {
+    requireTrustedInvoke(event)
+    return restoreQuarantineRecord(recordId)
+  })
+  ipcMain.handle('quarantine:delete', (event, recordId: unknown) => {
+    requireTrustedInvoke(event)
+    return permanentlyDeleteQuarantineRecord(recordId)
+  })
+  ipcMain.handle('quarantine:clean-expired', (event, retentionDays: unknown) => {
+    requireTrustedInvoke(event)
+    if (retentionDays !== 30 && retentionDays !== 90) {
+      throw new Error('Karantina saklama süresi geçersiz.')
+    }
+    return cleanExpiredQuarantineRecords(retentionDays)
+  })
+  ipcMain.handle('quarantine:clear', (event) => {
+    requireTrustedInvoke(event)
+    return clearQuarantineRecords()
+  })
 
   ipcMain.handle('quick-cleaner:scan-temp', (event) => {
     requireTrustedInvoke(event)
@@ -362,6 +666,13 @@ app.whenReady().then(() => {
     requireTrustedInvoke(event)
     return listDiskStorageLocations()
   })
+  ipcMain.handle('disk-storage-analyzer:open-in-explorer', (event, itemPath: unknown) => {
+    requireTrustedInvoke(event)
+    return openDiskItemInExplorer(itemPath)
+  })
+  ipcMain.handle('disk-storage-analyzer:remove-category-item', (event, itemPath: unknown) =>
+    removeCategoryItem(itemPath, requireTrustedInvoke(event))
+  )
   ipcMain.handle('disk-storage-analyzer:choose-folder', async (event) => {
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
       title: 'Taranacak klasörü seçin',
@@ -379,13 +690,23 @@ app.whenReady().then(() => {
     diskScanPaused = false
     diskScanCancelled = false
     diskScanCache = undefined
+    let outcome: 'completed' | 'cancelled' | 'failed' = 'failed'
     try {
+      let lastProgressSentAt = 0
       const result = await scanDiskStorage(folderPath, (progress) => {
-        if (!event.sender.isDestroyed()) {
+        const now = Date.now()
+        if (
+          (lastProgressSentAt === 0 || now - lastProgressSentAt >= DISK_PROGRESS_SEND_INTERVAL_MS) &&
+          !event.sender.isDestroyed()
+        ) {
+          lastProgressSentAt = now
           event.sender.send('disk-storage-analyzer:progress', progress)
         }
       }, {
         isCancelled: () => diskScanCancelled,
+        includeHiddenSystem: appSettings.includeHiddenSystem,
+        maxDepth: appSettings.scanDepthLimit,
+        excludedFolders: appSettings.excludedFolders,
         waitWhilePaused: async () => {
           while (diskScanPaused && !diskScanCancelled) {
             await new Promise<void>((resolve) => setTimeout(resolve, 100))
@@ -479,9 +800,14 @@ app.whenReady().then(() => {
           .slice(0, 20)
       }
       diskScanCache = { scanId, summary: scanSummary, nodes }
+      outcome = 'completed'
       return scanSummary
+    } catch (error) {
+      if (diskScanCancelled) outcome = 'cancelled'
+      throw error
     } finally {
       diskScanRunning = false
+      notifyDiskScan(outcome)
     }
   })
   ipcMain.handle(
@@ -553,16 +879,25 @@ app.whenReady().then(() => {
     return getInstalledApplicationIcon(appId)
   })
   ipcMain.handle('uninstaller:launch', (event, appId: unknown) =>
-    launchApplicationUninstaller(appId, requireTrustedInvoke(event))
+    launchApplicationUninstaller(
+      appId,
+      requireTrustedInvoke(event),
+      appSettings.backupRegistryBeforeUninstall
+    )
   )
-  ipcMain.handle('uninstaller:scan-leftovers', (event, appId: unknown) => {
+  ipcMain.handle('uninstaller:scan-leftovers', (event, appId: unknown, depth: unknown) => {
     requireTrustedInvoke(event)
-    return scanApplicationLeftovers(appId)
+    return scanApplicationLeftovers(appId, depth)
   })
   ipcMain.handle(
     'uninstaller:clean-leftovers',
     (event, scanId: unknown, candidateIds: unknown) =>
-      cleanApplicationLeftovers(scanId, candidateIds, requireTrustedInvoke(event))
+      cleanApplicationLeftovers(
+        scanId,
+        candidateIds,
+        requireTrustedInvoke(event),
+        appSettings.preferQuarantine
+      )
   )
   ipcMain.handle('uninstaller:undo-cleanup', (event, undoId: unknown) => {
     requireTrustedInvoke(event)
@@ -573,7 +908,12 @@ app.whenReady().then(() => {
     return scanOrphanLeftovers()
   })
   ipcMain.handle('uninstaller:clean-orphans', (event, scanId: unknown, candidateIds: unknown) =>
-    cleanOrphanLeftovers(scanId, candidateIds, requireTrustedInvoke(event))
+    cleanOrphanLeftovers(
+      scanId,
+      candidateIds,
+      requireTrustedInvoke(event),
+      appSettings.preferQuarantine
+    )
   )
   ipcMain.handle('uninstaller:undo-orphan-cleanup', (event, undoId: unknown) => {
     requireTrustedInvoke(event)

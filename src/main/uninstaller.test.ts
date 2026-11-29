@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { parseUninstallCommand } from './uninstaller-command.ts'
 import {
+  hasRegistryInstallation,
   queryApplicationSoftwareKeys,
   queryInstalledRegistryApplications
 } from './uninstaller-registry.ts'
@@ -26,6 +30,41 @@ test('parseUninstallCommand rejects shell commands and scripts', () => {
   assert.throws(() => parseUninstallCommand('cmd.exe /c del C:\\important'))
   assert.throws(() => parseUninstallCommand('C:\\Program Files\\Example\\remove.bat'))
   assert.throws(() => parseUninstallCommand('"C:\\Program Files\\broken.exe /S'))
+})
+
+test('registry applications with missing or empty install data are identified as orphaned', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'discans-registry-install-check-'))
+  const existingInstall = path.join(root, 'Example')
+  await mkdir(existingInstall)
+  const record = {
+    RegistryPath: 'HKEY_CURRENT_USER\\SOFTWARE\\Example\\Uninstall',
+    Name: 'Example',
+    Publisher: 'Example Inc.',
+    Version: '1.0',
+    InstallLocation: existingInstall,
+    UninstallCommand: '',
+    EstimatedSizeKb: null
+  }
+  try {
+    assert.equal(await hasRegistryInstallation(record), true)
+    assert.equal(
+      await hasRegistryInstallation({
+        ...record,
+        InstallLocation: path.join(root, 'removed')
+      }),
+      false
+    )
+    assert.equal(
+      await hasRegistryInstallation({
+        ...record,
+        InstallLocation: '',
+        UninstallCommand: ''
+      }),
+      false
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('registry query returns structured installed application records on Windows', async (context) => {

@@ -498,7 +498,7 @@ async function removeCategoryItem(
       'Klasör seçildiyse içeriğiyle birlikte işlenir. Karantina geri alınabilir; kalıcı silme geri alınamaz. ' +
       'Paylaşılan oyun veya uygulama bileşenlerini kaldırmadığınızdan emin olun.',
     buttons,
-    defaultId: 0,
+    defaultId: buttons.length - 1,
     cancelId: 2,
     noLink: true
   })

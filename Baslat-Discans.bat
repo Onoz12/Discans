@@ -1,3 +1,3 @@
 @echo off
-cd /d "C:\Projects\Discans"
+cd /d "%~dp0"
 start "" npm run dev

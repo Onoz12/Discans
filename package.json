@@ -11,7 +11,7 @@
     "build": "electron-vite build",
     "dist:win": "npm run build && electron-builder --win",
     "preview": "electron-vite preview",
-    "test": "node --experimental-strip-types --test src/main/disk-storage-analyzer.test.ts src/main/game-discovery.test.ts src/main/uninstaller.test.ts src/main/migrator-service.test.ts src/main/recycle-bin-service.test.ts src/main/app-settings-store.test.ts",
+    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {

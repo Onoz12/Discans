@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { ReportableError } from './FeedbackWidget'
+import { t } from './i18n'
 
 interface Props {
   moduleName: string
@@ -27,10 +29,10 @@ export default class ModuleErrorBoundary extends Component<Props, State> {
           className="rounded-2xl border border-red-400/20 bg-red-400/5 p-6 text-red-200"
           role="alert"
         >
-          <h1 className="text-xl font-semibold">{this.props.moduleName} açılamadı</h1>
-          <p className="mt-2 text-sm">{this.state.error.message}</p>
+          <h1 className="text-xl font-semibold">{t('{module} açılamadı', { module: this.props.moduleName })}</h1>
+          <p className="mt-2 text-sm"><ReportableError message={this.state.error.message} /></p>
           <button className="button-secondary mt-4" onClick={() => this.setState({ error: null })}>
-            Yeniden Dene
+            {t('Yeniden Dene')}
           </button>
         </section>
       )

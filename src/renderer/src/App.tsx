@@ -20,11 +20,20 @@ import ModuleErrorBoundary from './ModuleErrorBoundary'
 import UninstallerSection from './UninstallerSection'
 import QuarantineSection from './QuarantineSection'
 import SettingsSection from './SettingsSection'
+import FeedbackWidget, { ReportableError } from './FeedbackWidget'
+import ActivityIndicator from './ActivityIndicator'
+import {
+  endActivity,
+  startActivity,
+  updateActivity
+} from './activity-store'
 import {
   announceQuarantineChanged,
   formatQuarantineBytes,
   QUARANTINE_CHANGED_EVENT
 } from './quarantine-events'
+import { announceToast, subscribeToToasts, type ToastMessage } from './toast-events'
+import { getIntlLocale, t, useI18n } from './i18n'
 
 type AppPage = 'dashboard' | 'uninstaller' | 'quarantine' | 'settings' | 'migrator'
 
@@ -72,8 +81,49 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS)
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [cacheBytes, setCacheBytes] = useState<number | null>(null)
+  const [cacheLoading, setCacheLoading] = useState(false)
   const [quarantineCount, setQuarantineCount] = useState(0)
   const [quarantineBytes, setQuarantineBytes] = useState(0)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+  const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [pendingApplicationContextAction, setPendingApplicationContextAction] = useState<{
+    requestId: number
+    appId: string
+    action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
+  } | null>(null)
+  const contextActionSequence = useRef(0)
+
+  useEffect(() => {
+    const updater = window.autoUpdater
+    if (!updater) return
+    let active = true
+    let receivedStatusEvent = false
+    const unsubscribe = updater.onStatus((status) => {
+      receivedStatusEvent = true
+      if (active) setUpdateStatus(status)
+      if (status.phase === 'downloading' || status.phase === 'retrying') {
+        startActivity(
+          'update-download',
+          status.phase === 'retrying'
+            ? t('İndirme yeniden denenecek.')
+            : t('Güncelleme indiriliyor: {percent}%', {
+                percent: Math.floor(status.percent ?? 0)
+              })
+        )
+      } else {
+        endActivity('update-download')
+      }
+    })
+    void updater.getStatus().then((status) => {
+      if (active && !receivedStatusEvent) setUpdateStatus(status)
+    }).catch(() => {
+      if (active) setError(t('Güncelleme durumu alınamadı.'))
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [])
 
   const refreshQuarantineSummary = useCallback(async () => {
     try {
@@ -112,10 +162,38 @@ export default function App() {
   }, [refreshQuarantineSummary])
 
   useEffect(() => {
+    const timers = new Map<number, number>()
+    const unsubscribe = subscribeToToasts((toast) => {
+      setToasts((current) => [...current.slice(-3), toast])
+      const duration = toast.kind === 'error' ? 7000 : 4500
+      timers.set(
+        toast.id,
+        window.setTimeout(() => {
+          timers.delete(toast.id)
+          setToasts((current) => current.filter((item) => item.id !== toast.id))
+        }, duration)
+      )
+    })
+    return () => {
+      unsubscribe()
+      for (const timer of timers.values()) window.clearTimeout(timer)
+    }
+  }, [])
+
+  useEffect(() => {
     if (page !== 'settings') return
     let active = true
+    setCacheLoading(true)
     void estimateDiskStorageCacheBytes().then((value) => {
       if (active) setCacheBytes(value)
+    }).catch((cause: unknown) => {
+      if (active) {
+        setError(t('Tarama önbelleği kullanımı yüklenemedi: {error}', {
+          error: getErrorMessage(cause)
+        }))
+      }
+    }).finally(() => {
+      if (active) setCacheLoading(false)
     })
     return () => {
       active = false
@@ -544,5 +622,26 @@ export default function App() {
         )}
       </div>
     </main>
+    <FeedbackWidget />
+    <ActivityIndicator />
+    {toasts.length > 0 && (
+      <div className="fixed bottom-5 right-5 z-[100] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-2">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`rounded-xl border px-4 py-3 text-sm shadow-xl ${
+              toast.kind === 'error'
+                ? 'border-red-400/30 bg-[#241517] text-red-200'
+                : 'border-accent/30 bg-panel text-ink'
+            }`}
+            role={toast.kind === 'error' ? 'alert' : 'status'}
+            aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+          >
+            {toast.message}
+          </div>
+        ))}
+      </div>
+    )}
+    </>
   )
 }

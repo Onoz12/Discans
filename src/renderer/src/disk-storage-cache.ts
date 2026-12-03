@@ -5,6 +5,7 @@ export interface CachedDiskSnapshot {
   fileSummaries: DiskStorageScanSummary['fileSummaries']
   modFolders: DiskStorageScanSummary['modFolders']
   cachedAt: number
+  isStale?: boolean
 }
 
 const DATABASE_NAME = 'discans-cache'

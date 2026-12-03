@@ -90,6 +90,31 @@ body {
   white-space: nowrap;
 }
 
+.header-preparing-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #d9f99d;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.loading-spinner {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 9999px;
+  animation: loading-spin 0.7s linear infinite;
+}
+
+.loading-skeleton {
+  background-color: rgb(255 255 255 / 9%);
+  animation: loading-pulse 1.3s ease-in-out infinite;
+}
+
 .header-support-link {
   display: inline-flex;
   min-height: 3.25rem;
@@ -416,6 +441,7 @@ body {
 
 .settings-page {
   padding-top: 1.5rem;
+  padding-bottom: 5rem;
 }
 
 .brand-mark {
@@ -627,6 +653,18 @@ section > .overflow-hidden.rounded-2xl {
   background-clip: padding-box;
 }
 
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes loading-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 @keyframes progress-sweep {
   0% {
     transform: translateX(-110%);
@@ -761,15 +799,18 @@ section > .overflow-hidden.rounded-2xl {
 }
 
 .settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 1rem;
+  columns: 2;
+  column-gap: 1rem;
 }
 
 .settings-card {
+  display: inline-block;
+  width: 100%;
   min-width: 0;
+  margin-bottom: 1rem;
   overflow: hidden;
+  break-inside: avoid;
+  vertical-align: top;
   border: 1px solid rgb(255 255 255 / 8%);
   border-radius: 1.25rem;
   background:
@@ -909,7 +950,7 @@ section > .overflow-hidden.rounded-2xl {
 
   .leftover-columns,
   .settings-grid {
-    grid-template-columns: minmax(0, 1fr);
+    columns: 1;
   }
 }
 

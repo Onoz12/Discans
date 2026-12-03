@@ -5,7 +5,8 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState
+  useState,
+  type MouseEvent
 } from 'react'
 import type {
   DeepCleanScanResult,
@@ -13,10 +14,21 @@ import type {
   LeftoverScanDepth,
   OrphanScanResult
 } from '../../shared/uninstaller'
+import { ReportableError } from './FeedbackWidget'
+import ListSortControl from './ListSortControl'
+import LoadingStatus from './LoadingStatus'
 import { announceQuarantineChanged } from './quarantine-events'
+import { announceToast } from './toast-events'
+import { createActivityId, endActivity, startActivity, updateActivity } from './activity-store'
+import { getIntlLocale, t, useI18n } from './i18n'
+import { sortListItems } from '../../shared/list-sorting'
+import type { ListSortOrder } from '../../shared/app-settings'
+import type { NativeContextMenuAction } from '../../shared/native-context-menu'
+import { useDelayedLoading } from './use-delayed-loading'
+import { getNativeContextMenuLabels, showNativeContextMenu } from './native-context-menu-labels'
 
 function formatBytes(bytes: number | null, unit: 'auto' | 'gb' | 'mb' = 'auto'): string {
-  if (bytes === null || bytes <= 0) return 'Boyut verisi bekleniyor'
+  if (bytes === null || bytes <= 0) return t('Boyut verisi bekleniyor')
   if (unit === 'mb') return `${(bytes / 1024 ** 2).toFixed(1)} MB`
   if (unit === 'gb') return `${(bytes / 1024 ** 3).toFixed(2)} GB`
   if (bytes < 1024) return `${bytes} B`
@@ -35,11 +47,11 @@ function formatApplicationSize(
   unit: 'auto' | 'gb' | 'mb' = 'auto'
 ): string {
   if (application.sizeBytes && application.sizeBytes > 0) return formatBytes(application.sizeBytes, unit)
-  return application.sizeNote ?? 'Boyut verisi bekleniyor'
+  return application.sizeNote ?? t('Boyut verisi bekleniyor')
 }
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Beklenmeyen bir hata oluştu.'
+  return error instanceof Error ? error.message : t('Beklenmeyen bir hata oluştu.')
 }
 
 const ICON_BATCH_SIZE = 4
@@ -51,14 +63,25 @@ const ICON_REQUEST_IDLE_DELAY_MS = 100
 export default function UninstallerSection({
   compact = false,
   defaultScanDepth = 'safe',
-  preferQuarantine = true,
-  sizeUnit = 'auto'
+  sizeUnit = 'auto',
+  sortOrder = 'size-desc',
+  onSortOrderChange = () => {},
+  contextMenuAction = null,
+  onContextMenuActionHandled = () => {}
 }: {
   compact?: boolean
   defaultScanDepth?: LeftoverScanDepth
-  preferQuarantine?: boolean
   sizeUnit?: 'auto' | 'gb' | 'mb'
+  sortOrder?: ListSortOrder
+  onSortOrderChange?: (value: ListSortOrder) => void
+  contextMenuAction?: {
+    requestId: number
+    appId: string
+    action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
+  } | null
+  onContextMenuActionHandled?: (requestId: number) => void
 }) {
+  const { locale } = useI18n()
   const [applications, setApplications] = useState<InstalledApplication[]>([])
   const [selectedApp, setSelectedApp] = useState<InstalledApplication | null>(null)
   const [selectedCleanupApp, setSelectedCleanupApp] = useState<InstalledApplication | null>(null)
@@ -70,6 +93,8 @@ export default function UninstallerSection({
     'all'
   )
   const [skippedCount, setSkippedCount] = useState(0)
+  const [listLoading, setListLoading] = useState(false)
+  const [applicationsLoaded, setApplicationsLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -81,6 +106,9 @@ export default function UninstallerSection({
   const iconQueue = useRef<InstalledApplication[]>([])
   const requestedIcons = useRef(new Set<string>())
   const iconQueueRunning = useRef(false)
+  const listRequestId = useRef(0)
+  const handledContextActionId = useRef<number | null>(null)
+  const showListLoading = useDelayedLoading(listLoading)
 
   useEffect(() => setScanDepth(defaultScanDepth), [defaultScanDepth])
 
@@ -117,11 +145,17 @@ export default function UninstallerSection({
   }, [])
 
   async function loadApplications(preserveDetails = false) {
+    const requestId = ++listRequestId.current
+    const activityId = createActivityId('uninstaller-list')
+    startActivity(activityId, t('Uygulama listesi yenileniyor…'))
     setBusy(true)
+    setListLoading(true)
     setError('')
     if (!preserveDetails) setMessage('')
     try {
       const result = await window.uninstaller.listInstalledApplications()
+      if (requestId !== listRequestId.current) return
+      setApplicationsLoaded(true)
       setApplications(result.applications)
       requestedIcons.current.clear()
       iconQueue.current = []
@@ -141,30 +175,58 @@ export default function UninstallerSection({
         setSelectedCandidates([])
       }
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      if (requestId === listRequestId.current) {
+        setApplicationsLoaded(true)
+        setError(getErrorMessage(cause))
+      }
     } finally {
-      setBusy(false)
+      endActivity(activityId)
+      if (requestId === listRequestId.current) {
+        setBusy(false)
+        setListLoading(false)
+      }
     }
   }
 
   useEffect(() => {
     void loadApplications()
+    return () => {
+      listRequestId.current += 1
+    }
   }, [])
 
   useEffect(() => {
     const refreshIfVisible = () => {
       if (document.visibilityState === 'visible') void loadApplications(true)
     }
-    const unsubscribe = window.uninstaller.onUninstallComplete((appId) => {
-      void loadApplications(true).then(() => {
-        setMessage('Kaldırıcı kapandı ve uygulama listesi yeniden doğrulandı. Artakalanları tarayabilirsiniz.')
-      })
-    })
     window.addEventListener('focus', refreshIfVisible)
     return () => {
-      unsubscribe()
       window.removeEventListener('focus', refreshIfVisible)
     }
+  }, [])
+
+  useEffect(() => {
+    return window.uninstaller?.onLeftoverScanProgress((requestId, progress) => {
+      const isOrphanScan = requestId.startsWith('orphan-scan-')
+      const count = progress.scannedEntries.toLocaleString(getIntlLocale())
+      let label: string
+      if (progress.stage === 'verifying') {
+        label = isOrphanScan
+          ? t('Yetim kalıntılar doğrulanıyor…')
+          : t('Kalıntılar doğrulanıyor…')
+      } else if (progress.stage === 'sizing') {
+        label = t('Kalıntı boyutu hesaplanıyor… ({count})', { count })
+      } else if (progress.stage === 'done') {
+        label = isOrphanScan
+          ? t('Yetim kalıntı taraması tamamlandı')
+          : t('Kalıntı taraması tamamlandı')
+      } else {
+        label = isOrphanScan
+          ? t('Yetim kalıntılar taranıyor… ({count})', { count })
+          : t('Kalıntılar taranıyor… ({count})', { count })
+      }
+      updateActivity(requestId, label)
+    })
   }, [])
 
   useEffect(() => {
@@ -190,20 +252,21 @@ export default function UninstallerSection({
       installedApplications.map((application) => ({
         application,
         searchText: `${application.name} ${application.publisher} ${application.version}`
-          .toLocaleLowerCase('tr-TR')
+          .toLocaleLowerCase(getIntlLocale())
       })),
     [installedApplications]
   )
   const filteredApplications = useMemo(() => {
-    const query = deferredSearch.trim().toLocaleLowerCase('tr-TR')
-    return searchableApplications
+    const query = deferredSearch.trim().toLocaleLowerCase(getIntlLocale())
+    const matched = searchableApplications
       .filter(({ application, searchText }) => {
         const matchesCategory =
           categoryFilter === 'all' || application.category === categoryFilter
         return matchesCategory && (!query || searchText.includes(query))
       })
       .map(({ application }) => application)
-  }, [categoryFilter, deferredSearch, searchableApplications])
+    return sortListItems(matched, sortOrder)
+  }, [categoryFilter, deferredSearch, searchableApplications, sortOrder])
 
   const applicationSections = useMemo(() => {
     const sections: Array<{
@@ -212,18 +275,18 @@ export default function UninstallerSection({
       applications: InstalledApplication[]
       color: string
     }> = [
-      { key: 'game', label: 'Oyunlar', applications: [], color: '#a3e635' },
-      { key: 'mod', label: 'Modlar ve araçlar', applications: [], color: '#c084fc' },
-      { key: 'microsoft', label: 'Microsoft bileşenleri', applications: [], color: '#38bdf8' },
-      { key: 'desktop-application', label: 'Uygulamalar', applications: [], color: '#34d399' },
-      { key: 'large', label: 'Büyük öğeler', applications: [], color: '#fb923c' }
+      { key: 'game', label: t('Oyunlar'), applications: [], color: '#a3e635' },
+      { key: 'mod', label: t('Modlar ve araçlar'), applications: [], color: '#c084fc' },
+      { key: 'microsoft', label: t('Microsoft bileşenleri'), applications: [], color: '#38bdf8' },
+      { key: 'desktop-application', label: t('Uygulamalar'), applications: [], color: '#34d399' },
+      { key: 'large', label: t('Büyük öğeler'), applications: [], color: '#fb923c' }
     ]
     for (const application of filteredApplications) {
       const section = sections.find((item) => item.key === application.category)
       if (section) section.applications.push(application)
     }
     return sections
-  }, [filteredApplications])
+  }, [filteredApplications, locale])
 
   const chooseApplication = useCallback((application: InstalledApplication) => {
     setSelectedApp(application)
@@ -242,25 +305,35 @@ export default function UninstallerSection({
     }
   }, [selectedApp])
 
-  async function handleUninstall() {
-    if (!selectedApp) return
+  async function handleUninstall(application = selectedApp) {
+    if (!application) return
+    const activityId = createActivityId('uninstall')
+    startActivity(activityId, t('Uygulama kaldırılıyor…'))
     setBusy(true)
     setError('')
     setMessage('')
     setDeepClean(null)
     try {
-      const result = await window.uninstaller.launchUninstaller(selectedApp.id)
+      const result = await window.uninstaller.launchUninstaller(application.id)
       if (result.registryBackupCreated) announceQuarantineChanged()
-      setMessage(
-        result.status === 'launched'
-          ? `Kaldırıcı başlatıldı. Kaldırma penceresindeki işlemin tamamlanmasını bekleyin; ardından kalıntı taraması yapın.${
-              result.registryBackupCreated ? ' Kaldırma öncesi kayıt defteri yedeği Karantina sayfasında saklandı.' : ''
-            }`
-          : 'Kaldırma işlemi iptal edildi.'
-      )
+      await loadApplications(true)
+      const statusMessage =
+        result.status === 'removed'
+          ? t('Kaldırıldı')
+          : result.status === 'still-registered'
+            ? t('Kaldırıcı başlatıldı ama kayıt hâlâ duruyor (iptal edilmiş olabilir)')
+            : t('Kaldırma işlemi iptal edildi.')
+      setMessage(statusMessage)
+      if (result.status !== 'cancelled') announceToast(statusMessage)
+      if (result.registryBackupCreated) {
+        announceToast(t('Kaldırma öncesi kayıt defteri yedeği Karantina sayfasında saklandı.'))
+      }
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      const message = t('Hata: {error}', { error: getErrorMessage(cause) })
+      setError(message)
+      announceToast(message, 'error')
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
@@ -281,13 +354,23 @@ export default function UninstallerSection({
 
   async function handleScanLeftovers(application = selectedApp) {
     if (!application) return
+    const activityId = createActivityId('leftover-scan')
+    let cancellationRequested = false
+    startActivity(activityId, t('Kalıntılar taranıyor…'), async () => {
+      cancellationRequested = true
+      await window.uninstaller.cancelLeftoverScan(activityId)
+    })
     setBusy(true)
     setError('')
     setMessage('')
     setDeepClean(null)
     setSelectedCandidates([])
     try {
-      const result = await window.uninstaller.scanLeftovers(application.id, scanDepth)
+      const result = await window.uninstaller.scanLeftovers(
+        application.id,
+        scanDepth,
+        activityId
+      )
       setDeepClean(result)
       setSelectedCandidates(
         result.candidates
@@ -298,15 +381,114 @@ export default function UninstallerSection({
       setSelectedCleanupApp(application)
       setMessage(
         result.candidates.length > 0
-          ? `${result.candidates.length} olası kalıntı bulundu. Silmek istediklerinizi seçin.`
-          : 'Bu uygulamayla eşleşen kalıntı bulunamadı.'
+          ? t('{count} olası kalıntı bulundu. Silmek istediklerinizi seçin.', { count: result.candidates.length })
+          : t('Bu uygulamayla eşleşen kalıntı bulunamadı.')
       )
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      if (cancellationRequested) {
+        setMessage(t('Tarama iptal edildi.'))
+      } else {
+        setError(getErrorMessage(cause))
+      }
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
+
+  async function handleApplicationContextMenu(
+    application: InstalledApplication,
+    event: MouseEvent
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+    try {
+      const action = await showNativeContextMenu({
+        kind: 'application',
+        appId: application.id
+      })
+      if (!action) return
+      if (action === 'open') {
+        await window.uninstaller.openInstallLocation(application.id)
+        return
+      }
+      if (action === 'copy') {
+        const api = window.nativeContextMenu
+        if (!api) throw new Error(t('Bağlam menüsü kullanılamıyor.'))
+        await api.copyPath({ kind: 'application', appId: application.id })
+        return
+      }
+      if (action === 'uninstall') {
+        await handleUninstall(application)
+        return
+      }
+      if (action === 'scan-leftovers') {
+        await handleScanLeftovers(application)
+        return
+      }
+
+      const activityId = createActivityId('context-menu-remove')
+      startActivity(activityId, t('Öğe kaldırılıyor…'))
+      try {
+        const result = await window.diskStorageAnalyzer?.removeCategoryItem(
+          { kind: 'application', appId: application.id },
+          action,
+          getNativeContextMenuLabels()
+        )
+        if (!result) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
+        if (result.status === 'cancelled') return
+        if (result.status === 'quarantined') {
+          announceQuarantineChanged()
+          announceToast(
+            application.sizeBytes
+              ? t('{count} öğe karantinaya alındı ({size})', {
+                  count: 1,
+                  size: formatBytes(application.sizeBytes, sizeUnit)
+                })
+              : t('{count} öğe karantinaya alındı.', { count: 1 })
+          )
+        } else {
+          announceToast(
+            application.sizeBytes
+              ? t('{count} öğe silindi ({size})', {
+                  count: 1,
+                  size: formatBytes(application.sizeBytes, sizeUnit)
+                })
+              : t('{count} öğe silindi.', { count: 1 })
+          )
+        }
+        await loadApplications(true)
+      } finally {
+        endActivity(activityId)
+      }
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    }
+  }
+
+  useEffect(() => {
+    if (
+      !contextMenuAction ||
+      !applicationsLoaded ||
+      listLoading ||
+      handledContextActionId.current === contextMenuAction.requestId
+    ) {
+      return
+    }
+
+    handledContextActionId.current = contextMenuAction.requestId
+    const application = applications.find((item) => item.id === contextMenuAction.appId)
+    if (!application) {
+      setError(t('Uygulama artık listede değil. Listeyi yenileyin ve yeniden deneyin.'))
+    } else if (contextMenuAction.action === 'uninstall') {
+      void handleUninstall(application)
+    } else {
+      void handleScanLeftovers(application)
+    }
+    onContextMenuActionHandled(contextMenuAction.requestId)
+  }, [applications, applicationsLoaded, contextMenuAction, listLoading])
 
   function toggleCandidate(candidateId: string) {
     setSelectedCandidates((current) =>
@@ -318,6 +500,8 @@ export default function UninstallerSection({
 
   async function handleCleanLeftovers() {
     if (!deepClean || selectedCandidates.length === 0) return
+    const activityId = createActivityId('leftover-cleanup')
+    startActivity(activityId, t('Kalıntılar temizleniyor…'))
     setBusy(true)
     setError('')
     setMessage('')
@@ -326,7 +510,35 @@ export default function UninstallerSection({
         deepClean.scanId,
         selectedCandidates
       )
+      const cleanedCandidates = deepClean.candidates.filter((candidate) =>
+        selectedCandidates.includes(candidate.id)
+      )
+      const knownBytes =
+        cleanedCandidates.length === result.removedCount &&
+        cleanedCandidates.every((candidate) => candidate.sizeBytes !== null)
+      const cleanedBytes = cleanedCandidates.reduce(
+        (total, candidate) => total + (candidate.sizeBytes ?? 0),
+        0
+      )
       if (result.undoId) announceQuarantineChanged()
+      if (result.removedCount > 0) {
+        const count = result.removedCount
+        const size = formatBytes(cleanedBytes, sizeUnit)
+        const message = result.undoId
+          ? knownBytes
+            ? t('{count} öğe karantinaya alındı ({size})', { count, size })
+            : t('{count} öğe karantinaya alındı.', { count })
+          : knownBytes
+            ? t('{count} öğe silindi ({size})', { count, size })
+            : t('{count} öğe silindi.', { count })
+        announceToast(message)
+      }
+      if (result.failures.length > 0) {
+        announceToast(
+          t('Hata: {error}', { error: result.failures[0]?.message ?? t('Beklenmeyen bir hata oluştu.') }),
+          'error'
+        )
+      }
       setCleanupUndoId(result.undoId ?? null)
       const failureDetails = result.failures
         .map((failure) => `${failure.path}: ${failure.message}`)
@@ -336,19 +548,24 @@ export default function UninstallerSection({
       setSelectedCleanupApp(null)
       await loadApplications()
       setMessage(
-        `${result.removedCount} öğe kaldırıldı, ${result.skippedCount} öğe atlandı.${
-          failureDetails ? `\nTamamlanamayanlar:\n${failureDetails}` : ''
+        `${t('{removed} öğe kaldırıldı, {skipped} öğe atlandı.', { removed: result.removedCount, skipped: result.skippedCount })}${
+          failureDetails ? `\n${t('Tamamlanamayanlar:')}\n${failureDetails}` : ''
         }`
       )
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
 
   async function handleUndoCleanup() {
     if (!cleanupUndoId) return
+    const activityId = createActivityId('leftover-restore')
+    startActivity(activityId, t('Geri yükleniyor…'))
     setBusy(true)
     setError('')
     setMessage('')
@@ -358,42 +575,56 @@ export default function UninstallerSection({
       setCleanupUndoId(null)
       await loadApplications()
       setMessage(
-        `${result.restoredCount ?? 0} öğe geri alındı.${
+        `${t('{count} öğe geri alındı.', { count: result.restoredCount ?? 0 })}${
           result.failures.length > 0
-            ? ` ${result.failures.length} öğe geri alınamadı.`
+            ? ` ${t('{count} öğe geri alınamadı.', { count: result.failures.length })}`
             : ''
         }`
       )
     } catch (cause) {
       setError(getErrorMessage(cause))
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
 
   async function handleScanOrphans() {
+    const activityId = createActivityId('orphan-scan')
+    let cancellationRequested = false
+    startActivity(activityId, t('Yetim kalıntılar taranıyor…'), async () => {
+      cancellationRequested = true
+      await window.uninstaller.cancelOrphanScan(activityId)
+    })
     setBusy(true)
     setError('')
     setMessage('')
     setOrphanScan(null)
     setSelectedOrphanCandidates([])
     try {
-      const result = await window.uninstaller.scanOrphans()
+      const result = await window.uninstaller.scanOrphans(activityId)
       setOrphanScan(result)
       setMessage(
         result.candidates.length > 0
-          ? `${result.candidates.length} olası yetim kalıntı bulundu.`
-          : 'Bağımsız taramada güvenli bir yetim aday bulunmadı.'
+          ? t('{count} olası yetim kalıntı bulundu.', { count: result.candidates.length })
+          : t('Bağımsız taramada güvenli bir yetim aday bulunmadı.')
       )
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      if (cancellationRequested) {
+        setMessage(t('Tarama iptal edildi.'))
+      } else {
+        setError(getErrorMessage(cause))
+      }
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
 
   async function handleCleanOrphans() {
     if (!orphanScan || selectedOrphanCandidates.length === 0) return
+    const activityId = createActivityId('orphan-cleanup')
+    startActivity(activityId, t('Kalıntılar temizleniyor…'))
     setBusy(true)
     setError('')
     setMessage('')
@@ -402,28 +633,61 @@ export default function UninstallerSection({
         orphanScan.scanId,
         selectedOrphanCandidates
       )
+      const selectedOrphans = orphanScan.candidates.filter((candidate) =>
+        selectedOrphanCandidates.includes(candidate.id)
+      )
+      const knownBytes =
+        selectedOrphans.length === result.removedCount &&
+        selectedOrphans.every((candidate) => candidate.sizeBytes !== null)
+      const cleanedBytes = selectedOrphans.reduce(
+        (total, candidate) => total + (candidate.sizeBytes ?? 0),
+        0
+      )
       if (result.undoId) announceQuarantineChanged()
+      if (result.removedCount > 0) {
+        const count = result.removedCount
+        const size = formatBytes(cleanedBytes, sizeUnit)
+        const message = result.undoId
+          ? knownBytes
+            ? t('{count} öğe karantinaya alındı ({size})', { count, size })
+            : t('{count} öğe karantinaya alındı.', { count })
+          : knownBytes
+            ? t('{count} öğe silindi ({size})', { count, size })
+            : t('{count} öğe silindi.', { count })
+        announceToast(message)
+      }
+      if (result.failures.length > 0) {
+        announceToast(
+          t('Hata: {error}', { error: result.failures[0]?.message ?? t('Beklenmeyen bir hata oluştu.') }),
+          'error'
+        )
+      }
       setOrphanUndoId(result.undoId ?? null)
       setOrphanScan(null)
       setSelectedOrphanCandidates([])
       setMessage(
-        `${result.removedCount} güvenli aday işlendi, ${result.skippedCount} aday atlandı.${
+        `${t('{removed} güvenli aday işlendi, {skipped} aday atlandı.', { removed: result.removedCount, skipped: result.skippedCount })}${
           result.failures.length > 0
-            ? `\nTamamlanamayanlar:\n${result.failures
+            ? `\n${t('Tamamlanamayanlar:')}\n${result.failures
                 .map((failure) => `${failure.path}: ${failure.message}`)
                 .join('\n')}`
             : ''
         }`
       )
     } catch (cause) {
-      setError(getErrorMessage(cause))
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
 
   async function handleUndoOrphanCleanup() {
     if (!orphanUndoId) return
+    const activityId = createActivityId('orphan-restore')
+    startActivity(activityId, t('Geri yükleniyor…'))
     setBusy(true)
     setError('')
     setMessage('')
@@ -431,10 +695,11 @@ export default function UninstallerSection({
       await window.uninstaller.undoOrphanCleanup(orphanUndoId)
       announceQuarantineChanged()
       setOrphanUndoId(null)
-      setMessage('Yetim kalıntı temizliği geri alındı.')
+      setMessage(t('Yetim kalıntı temizliği geri alındı.'))
     } catch (cause) {
       setError(getErrorMessage(cause))
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
@@ -443,13 +708,11 @@ export default function UninstallerSection({
     <section>
       {!compact && <header className="mb-8">
         <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">
-          Modül 03
+          {t('Modül 03')}
         </p>
-        <h1 className="text-4xl font-semibold tracking-tight">App &amp; Game Uninstaller</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">{t('App & Game Uninstaller')}</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-          Windows kaldırma kayıtlarını inceleyin. Kaldırıcı, kayıt defterindeki komut olduğu gibi
-          onayınıza sunularak shell kullanmadan başlatılır. Kalan dosyaları silmek için ayrıca
-          tarama, öğe seçimi ve onay gerekir.
+          {t('Windows kaldırma kayıtlarını inceleyin. Kaldırıcı, kayıt defterindeki komut olduğu gibi onayınıza sunularak shell kullanmadan başlatılır. Kalan dosyaları silmek için ayrıca tarama, öğe seçimi ve onay gerekir.')}
         </p>
       </header>}
 
@@ -457,29 +720,30 @@ export default function UninstallerSection({
         <input
           className="min-h-10 min-w-64 flex-1 rounded-lg border border-white/10 bg-panel px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
           type="search"
-          placeholder="Uygulama, yayıncı veya sürüm ara"
+          placeholder={t('Uygulama, yayıncı veya sürüm ara')}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          aria-label="Yüklü uygulamalarda ara"
+          aria-label={t('Yüklü uygulamalarda ara')}
         />
         <button className="button-secondary" disabled={busy} onClick={() => void loadApplications()}>
-          Listeyi Yenile
+          {t('Listeyi Yenile')}
         </button>
+        <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
         {!compact && (
           <button className="button-secondary" disabled={busy} onClick={() => void handleScanOrphans()}>
-            Kalan Dosyaları Bul
+            {t('Kalan Dosyaları Bul')}
           </button>
         )}
       </div>
 
-      <div className="mb-5 flex flex-wrap gap-3" aria-label="Yüklü yazılım kategorileri">
+      <div className="mb-5 flex flex-wrap gap-3" aria-label={t('Yüklü yazılım kategorileri')}>
         {(
           [
-            ['all', 'Tümü'],
-            ['game', 'Oyunlar'],
-            ['desktop-application', 'Masaüstü uygulamaları'],
-            ['microsoft', 'Microsoft bileşenleri'],
-            ['mod', 'Modlar / araçlar']
+            ['all', t('Tümü')],
+            ['game', t('Oyunlar')],
+            ['desktop-application', t('Masaüstü uygulamaları')],
+            ['microsoft', t('Microsoft bileşenleri')],
+            ['mod', t('Modlar / araçlar')]
           ] as const
         ).map(([category, label]) => {
           const count =
@@ -498,29 +762,30 @@ export default function UninstallerSection({
               aria-pressed={categoryFilter === category}
               onClick={() => setCategoryFilter(category)}
             >
-              {label} · {count.toLocaleString('tr-TR')}
+              {label} · {count.toLocaleString(getIntlLocale())}
             </button>
           )
         })}
       </div>
 
       <div className="w-full">
+        {showListLoading && <LoadingStatus label={t('Liste yükleniyor…')} />}
         <div className="overflow-hidden rounded-2xl border border-white/10 bg-panel">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3 text-xs text-muted">
             <span>
-              {installedApplications.length.toLocaleString('tr-TR')} yüklü öğe ·{' '}
+              {t('{count} yüklü öğe ·', { count: installedApplications.length.toLocaleString(getIntlLocale()) })}{' '}
               {installedApplications.filter((application) => application.source !== 'registry').length}{' '}
-              mağaza oyunu ·{' '}
-              {orphanedApplications.length} kayıt/klasör kalıntısı
+              {t('mağaza oyunu ·')}{' '}
+              {orphanedApplications.length} {t('kayıt/klasör kalıntısı')}
             </span>
             <span>
-              {filteredApplications.length.toLocaleString('tr-TR')} gösteriliyor
-              {skippedCount > 0 ? ` · ${skippedCount} kayıt okunamadı` : ''}
+              {t('{count} gösteriliyor', { count: filteredApplications.length.toLocaleString(getIntlLocale()) })}
+              {skippedCount > 0 ? ` · ${t('{count} kayıt okunamadı', { count: skippedCount })}` : ''}
             </span>
           </div>
           {filteredApplications.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-muted">
-              {busy ? 'Yüklü uygulamalar okunuyor…' : 'Eşleşen uygulama bulunamadı.'}
+              {busy ? t('Yüklü uygulamalar okunuyor…') : t('Eşleşen uygulama bulunamadı.')}
             </p>
           ) : (
             <div className="application-category-strip flex gap-4 overflow-x-auto p-4">
@@ -545,10 +810,13 @@ export default function UninstallerSection({
                       selectedAppId={selectedApp?.id ?? null}
                       onSelect={chooseApplication}
                       onVisibleApplications={loadApplicationIcons}
+                      onContextMenu={(application, event) =>
+                        void handleApplicationContextMenu(application, event)
+                      }
                       sizeUnit={sizeUnit}
                     />
                   ) : (
-                    <p className="py-8 text-center text-xs text-muted">Bu bölüm boş.</p>
+                    <p className="py-8 text-center text-xs text-muted">{t('Bu bölüm boş.')}</p>
                   )}
                 </section>
               ))}
@@ -559,15 +827,15 @@ export default function UninstallerSection({
 
       {orphanScan && (
         <section className="mt-5 rounded-2xl border border-yellow-400/20 bg-panel p-5">
-          <h2 className="text-lg font-semibold">Geriye Kalan Dosyalar</h2>
+          <h2 className="text-lg font-semibold">{t('Geriye Kalan Dosyalar')}</h2>
           <p className="mt-2 text-sm text-muted">{orphanScan.warning}</p>
           {orphanScan.skippedCount > 0 && (
             <p className="mt-1 text-xs text-muted">
-              {orphanScan.skippedCount} öğe erişilemedi veya tarama dışında kaldı.
+              {t('{count} öğe erişilemedi veya tarama dışında kaldı.', { count: orphanScan.skippedCount })}
             </p>
           )}
           {orphanScan.candidates.length === 0 ? (
-            <p className="mt-4 text-sm text-muted">Güvenli seviyede aday bulunmadı.</p>
+            <p className="mt-4 text-sm text-muted">{t('Güvenli seviyede aday bulunmadı.')}</p>
           ) : (
             <div className="mt-4 max-h-72 overflow-auto rounded-lg border border-white/10">
               {orphanScan.candidates.map((candidate) => (
@@ -595,17 +863,17 @@ export default function UninstallerSection({
                   <span className="min-w-0">
                     <span className="block text-xs uppercase text-muted">
                       {candidate.type} · {candidate.confidence === 'high'
-                        ? 'Yüksek güven'
+                        ? t('Yüksek güven')
                         : candidate.confidence === 'medium'
-                          ? 'Orta güven'
-                          : 'Düşük güven'}
+                          ? t('Orta güven')
+                          : t('Düşük güven')}
                     </span>
                     <span className="mt-1 block break-all text-sm">{candidate.path}</span>
-                    <span className="mt-1 block text-xs text-muted">Origin: {candidate.origin}</span>
+                    <span className="mt-1 block text-xs text-muted">{t('Origin')}: {candidate.origin}</span>
                     <span className="mt-1 block text-xs text-muted">{candidate.reason}</span>
                     {candidate.sizeBytes !== null && (
                       <span className="mt-1 block text-xs text-muted">
-                        Boyut: {formatBytes(candidate.sizeBytes, sizeUnit)}
+                        {t('Boyut')}: {formatBytes(candidate.sizeBytes, sizeUnit)}
                       </span>
                     )}
                   </span>
@@ -619,7 +887,7 @@ export default function UninstallerSection({
               disabled={busy || selectedOrphanCandidates.length === 0}
               onClick={() => void handleCleanOrphans()}
             >
-              Seçili Dosyaları İncele ve Temizle ({selectedOrphanCandidates.length})
+              {t('Seçili Dosyaları İncele ve Temizle ({count})', { count: selectedOrphanCandidates.length })}
             </button>
           )}
         </section>
@@ -628,9 +896,9 @@ export default function UninstallerSection({
       <div className="leftover-columns mt-5">
         <section className="leftover-panel">
           <div className="border-b border-white/10 p-4">
-            <h2 className="text-sm font-semibold">Eksik Kurulum / Kayıt Kalıntıları</h2>
+            <h2 className="text-sm font-semibold">{t('Eksik Kurulum / Kayıt Kalıntıları')}</h2>
             <p className="mt-1 text-xs leading-5 text-muted">
-              Kayıt defteri veya mağaza girdisi bulunan, ancak kurulum yolu eksik öğeler. Kurulu uygulama sayısına dahil edilmez.
+              {t('Kayıt defteri veya mağaza girdisi bulunan, ancak kurulum yolu eksik öğeler. Kurulu uygulama sayısına dahil edilmez.')}
             </p>
           </div>
           <div className="leftover-panel-list p-3">
@@ -641,11 +909,14 @@ export default function UninstallerSection({
                 selectedAppId={selectedApp?.id ?? null}
                 onSelect={chooseApplication}
                 onVisibleApplications={loadApplicationIcons}
+                onContextMenu={(application, event) =>
+                  void handleApplicationContextMenu(application, event)
+                }
                 sizeUnit={sizeUnit}
               />
             ) : (
               <p className="py-8 text-center text-xs text-muted">
-                Eksik kurulum veya kayıt kalıntısı bulunmuyor.
+                {t('Eksik kurulum veya kayıt kalıntısı bulunmuyor.')}
               </p>
             )}
           </div>
@@ -654,23 +925,23 @@ export default function UninstallerSection({
         <section className="leftover-panel leftover-panel-results p-4">
           <div className="mb-4 border-b border-white/10 pb-4">
             <h2 className="text-sm font-semibold">
-              Kullanılmayan Dosyalar{deepClean ? ` · ${deepClean.appName}` : ''}
+              {t('Kullanılmayan Dosyalar')}{deepClean ? ` · ${deepClean.appName}` : ''}
             </h2>
             <p className="mt-1 text-xs leading-5 text-muted">
-              İlişkili adayları inceleyin; seçilenler ayardaki karantina tercihiyle temizlenir.
+              {t('İlişkili adayları inceleyin; seçilenler ayardaki karantina tercihiyle temizlenir.')}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-xs text-muted">
-                Kalıntı tarama derinliği
+                {t('Kalıntı tarama derinliği')}
                 <select
                   className="min-h-9 rounded-lg border border-white/10 bg-canvas px-2 text-ink"
                   value={scanDepth}
                   disabled={busy}
                   onChange={(event) => setScanDepth(event.target.value as LeftoverScanDepth)}
                 >
-                  <option value="safe">Güvenli</option>
-                  <option value="medium">Orta</option>
-                  <option value="advanced">Gelişmiş</option>
+                  <option value="safe">{t('Güvenli')}</option>
+                  <option value="medium">{t('Orta')}</option>
+                  <option value="advanced">{t('Gelişmiş')}</option>
                 </select>
               </label>
               <button
@@ -678,33 +949,33 @@ export default function UninstallerSection({
                 disabled={busy || selectedCleanupApp?.installationState !== 'orphaned'}
                 onClick={() => void handleScanLeftovers(selectedCleanupApp)}
               >
-                Artakalanları Tara
+                {t('Artakalanları Tara')}
               </button>
             </div>
             {selectedCleanupApp && !deepClean && (
               <p className="mt-3 break-all text-xs text-muted">
-                Seçili öğe: <span className="text-ink">{selectedCleanupApp.name}</span> ·{' '}
-                {selectedCleanupApp.installLocation || selectedCleanupApp.publisher || 'Kayıt girdisi'}
+                {t('Seçili öğe:')} <span className="text-ink">{selectedCleanupApp.name}</span> ·{' '}
+                {selectedCleanupApp.installLocation || selectedCleanupApp.publisher || t('Kayıt girdisi')}
               </p>
             )}
           </div>
           {!deepClean ? (
             <p className="py-8 text-center text-sm text-muted">
-              Soldan bir eksik kurulum seçip tarama başlatın. Yüksek güvenli eşleşmeler varsayılan seçilir.
+              {t('Soldan bir eksik kurulum seçip tarama başlatın. Yüksek güvenli eşleşmeler varsayılan seçilir.')}
             </p>
           ) : (
             <>
               <p className="mb-3 text-xs leading-5 text-muted">{deepClean.warning}</p>
               <p className="mb-3 text-xs text-muted">
-                Güvenli: doğrudan eşleşmeler · Orta: ek kullanıcı verileri · Gelişmiş: derin klasör ve kısayol taraması
+                {t('Güvenli: doğrudan eşleşmeler · Orta: ek kullanıcı verileri · Gelişmiş: derin klasör ve kısayol taraması')}
               </p>
               {deepClean.skippedCount > 0 && (
                 <p className="mb-3 text-xs text-muted">
-                  Erişilemeyen veya değişmiş {deepClean.skippedCount} öğe atlandı.
+                  {t('Erişilemeyen veya değişmiş {count} öğe atlandı.', { count: deepClean.skippedCount })}
                 </p>
               )}
               {deepClean.candidates.length === 0 ? (
-                <p className="py-5 text-sm text-muted">Seçilebilir artık klasör veya kayıt girdisi yok.</p>
+                <p className="py-5 text-sm text-muted">{t('Seçilebilir artık klasör veya kayıt girdisi yok.')}</p>
               ) : (
                 <>
                   <div className="mb-3 flex flex-wrap gap-2">
@@ -719,14 +990,14 @@ export default function UninstallerSection({
                         )
                       }
                     >
-                      Tümünü Seç
+                      {t('Tümünü Seç')}
                     </button>
                     <button
                       className="button-secondary"
                       disabled={busy || selectedCandidates.length === 0}
                       onClick={() => setSelectedCandidates([])}
                     >
-                      Seçimi Kaldır
+                      {t('Seçimi Kaldır')}
                     </button>
                   </div>
                   <div className="mb-4 max-h-[28rem] overflow-auto rounded-lg border border-white/10">
@@ -749,14 +1020,14 @@ export default function UninstallerSection({
                         <span className="min-w-0">
                           <span className="block text-xs uppercase text-muted">
                             {candidate.type === 'directory'
-                              ? 'Klasör'
+                              ? t('Klasör')
                               : candidate.type === 'file'
-                                ? 'Dosya / kısayol'
-                                : 'Kayıt defteri girdisi'} · {candidate.confidence === 'high'
-                              ? 'Yüksek güven'
+                                ? t('Dosya / kısayol')
+                                : t('Kayıt defteri girdisi')} · {candidate.confidence === 'high'
+                              ? t('Yüksek güven')
                               : candidate.confidence === 'medium'
-                                ? 'Orta güven'
-                                : 'Düşük güven'}
+                                ? t('Emin değilim')
+                                : t('Düşük güven')}
                           </span>
                           <span className="mt-1 block break-all text-sm">{candidate.path}</span>
                           <span className="mt-1 block text-xs text-muted">{candidate.reason}</span>
@@ -774,13 +1045,11 @@ export default function UninstallerSection({
                     disabled={busy || selectedCandidates.length === 0}
                     onClick={() => void handleCleanLeftovers()}
                   >
-                    {preferQuarantine ? 'Seçilenleri Temizle (Karantinaya Al)' : 'Seçilenleri Kalıcı Sil'} ({selectedCandidates.length})
+                    {t('Seçilenleri Temizle (Karantinaya Al)')} ({selectedCandidates.length})
                   </button>
                   {selectedCandidates.length > 0 && (
                     <p className="mt-3 text-xs leading-5 text-yellow-200">
-                      {preferQuarantine
-                        ? `${selectedCandidates.length} öğe karantinaya alınacak ve geri alınabilir.`
-                        : `${selectedCandidates.length} öğe kalıcı silinecek; bu işlem geri alınamaz.`}
+                      {t('{count} öğe karantinaya alınacak ve geri alınabilir.', { count: selectedCandidates.length })}
                     </p>
                   )}
                 </>
@@ -795,7 +1064,7 @@ export default function UninstallerSection({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-5 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label={`${selectedApp.name} ayrıntıları`}
+          aria-label={t('{name} ayrıntıları', { name: selectedApp.name })}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelectedApp(null)
           }}
@@ -819,31 +1088,31 @@ export default function UninstallerSection({
               </div>
               <button
                 className="drawer-close shrink-0"
-                aria-label="Ayrıntıları kapat"
+                aria-label={t('Ayrıntıları kapat')}
                 onClick={() => setSelectedApp(null)}
               >
                 ×
               </button>
             </div>
             <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-              <Detail label="Yayıncı" value={selectedApp.publisher || 'Bilinmiyor'} />
-              <Detail label="Sürüm" value={selectedApp.version || 'Bilinmiyor'} />
-              <Detail label="Kaynak" value={getSourceLabel(selectedApp.source)} />
+              <Detail label={t('Yayıncı')} value={selectedApp.publisher || t('Bilinmiyor')} />
+              <Detail label={t('Sürüm')} value={selectedApp.version || t('Bilinmiyor')} />
+              <Detail label={t('Kaynak')} value={getSourceLabel(selectedApp.source)} />
               <Detail
-                label="Durum"
+                label={t('Durum')}
                 value={
                   selectedApp.installationState === 'orphaned'
                     ? selectedApp.source === 'registry'
-                      ? 'Kurulum bulunamadı · kayıt kalıntısı'
-                      : 'Kullanılmayan oyun klasörü'
-                    : 'Yüklü'
+                      ? t('Kurulum bulunamadı · kayıt kalıntısı')
+                      : t('Kullanılmayan oyun klasörü')
+                    : t('Yüklü')
                 }
               />
-              <Detail label="Boyut" value={formatApplicationSize(selectedApp, sizeUnit)} />
-              <Detail label="Yükleme yolu" value={selectedApp.installLocation || 'Bilinmiyor'} />
+              <Detail label={t('Boyut')} value={formatApplicationSize(selectedApp, sizeUnit)} />
+              <Detail label={t('Yükleme yolu')} value={selectedApp.installLocation || t('Bilinmiyor')} />
               <Detail
-                label="Kaldırma komutu"
-                value={selectedApp.uninstallCommand || 'Kullanılamıyor'}
+                label={t('Kaldırma komutu')}
+                value={selectedApp.uninstallCommand || t('Kullanılamıyor')}
               />
             </dl>
             <div className="mt-6 flex flex-wrap gap-3 border-t border-white/10 pt-5">
@@ -857,7 +1126,7 @@ export default function UninstallerSection({
                   }
                   onClick={() => void handleUninstall()}
                 >
-                  Kaldırıcıyı Başlat
+                  {t('Kaldırıcıyı Başlat')}
                 </button>
               )}
               <button
@@ -869,19 +1138,19 @@ export default function UninstallerSection({
                 }
                 onClick={() => void handleOpenInstallLocation()}
               >
-                Yükleme klasörünü aç
+                {t('Yükleme klasörünü aç')}
               </button>
               <label className="flex items-center gap-2 text-xs text-muted">
-                Kalıntı tarama derinliği
+                {t('Kalıntı tarama derinliği')}
                 <select
                   className="min-h-9 rounded-lg border border-white/10 bg-canvas px-2 text-ink"
                   value={scanDepth}
                   disabled={busy}
                   onChange={(event) => setScanDepth(event.target.value as LeftoverScanDepth)}
                 >
-                  <option value="safe">Güvenli</option>
-                  <option value="medium">Orta</option>
-                  <option value="advanced">Gelişmiş</option>
+                  <option value="safe">{t('Güvenli')}</option>
+                  <option value="medium">{t('Orta')}</option>
+                  <option value="advanced">{t('Gelişmiş')}</option>
                 </select>
               </label>
               <button
@@ -890,8 +1159,8 @@ export default function UninstallerSection({
                 onClick={() => void handleScanLeftovers()}
               >
                 {selectedApp.installationState === 'orphaned'
-                  ? 'Artakalanları Tara'
-                  : 'Önce bu oyun veya uygulamayı kaldırın'}
+                  ? t('Artakalanları Tara')
+                  : t('Önce bu oyun veya uygulamayı kaldırın')}
               </button>
             </div>
           </article>
@@ -907,14 +1176,14 @@ export default function UninstallerSection({
           }`}
           role={error ? 'alert' : 'status'}
         >
-          <span>{error || message}</span>
+          {error ? <ReportableError message={error} /> : <span>{message}</span>}
           {!error && cleanupUndoId && (
             <button
               className="button-secondary shrink-0"
               disabled={busy}
               onClick={() => void handleUndoCleanup()}
             >
-              Temizliği Geri Al
+              {t('Temizliği Geri Al')}
             </button>
           )}
           {!error && orphanUndoId && (
@@ -923,7 +1192,7 @@ export default function UninstallerSection({
               disabled={busy}
               onClick={() => void handleUndoOrphanCleanup()}
             >
-              Kalan Dosyaları Geri Getir
+              {t('Kalan Dosyaları Geri Getir')}
             </button>
           )}
         </div>
@@ -935,13 +1204,13 @@ export default function UninstallerSection({
 function getCategoryLabel(category: InstalledApplication['category']): string {
   switch (category) {
     case 'game':
-      return 'Oyun'
+      return t('Oyun')
     case 'microsoft':
       return 'Microsoft'
     case 'mod':
-      return 'Mod / Araç'
+      return t('Mod / Araç')
     case 'desktop-application':
-      return 'Masaüstü uygulaması'
+      return t('Masaüstü uygulaması')
   }
 }
 
@@ -953,6 +1222,7 @@ const ApplicationCard = memo(function ApplicationCard({
   setSize,
   selected,
   onSelect,
+  onContextMenu,
   sizeUnit
 }: {
   application: InstalledApplication
@@ -962,6 +1232,7 @@ const ApplicationCard = memo(function ApplicationCard({
   setSize: number
   selected: boolean
   onSelect: (application: InstalledApplication) => void
+  onContextMenu: (application: InstalledApplication, event: MouseEvent<HTMLButtonElement>) => void
   sizeUnit: 'auto' | 'gb' | 'mb'
 }) {
   return (
@@ -979,6 +1250,10 @@ const ApplicationCard = memo(function ApplicationCard({
       aria-posinset={position}
       aria-setsize={setSize}
       onClick={() => onSelect(application)}
+      onContextMenu={(event) => {
+        if (application.installationState !== 'installed') return
+        onContextMenu(application, event)
+      }}
     >
       <ApplicationIcon
         name={application.name}
@@ -1007,6 +1282,7 @@ const VirtualizedApplicationList = memo(function VirtualizedApplicationList({
   selectedAppId,
   onSelect,
   onVisibleApplications,
+  onContextMenu,
   sizeUnit
 }: {
   applications: InstalledApplication[]
@@ -1014,6 +1290,7 @@ const VirtualizedApplicationList = memo(function VirtualizedApplicationList({
   selectedAppId: string | null
   onSelect: (application: InstalledApplication) => void
   onVisibleApplications: (applications: InstalledApplication[]) => void
+  onContextMenu: (application: InstalledApplication, event: MouseEvent<HTMLButtonElement>) => void
   sizeUnit: 'auto' | 'gb' | 'mb'
 }) {
   const scrollContainer = useRef<HTMLDivElement>(null)
@@ -1063,7 +1340,7 @@ const VirtualizedApplicationList = memo(function VirtualizedApplicationList({
         setFirstVisibleRow(Math.floor(event.currentTarget.scrollTop / APPLICATION_ROW_HEIGHT))
       }
       role="list"
-      aria-label="Uygulamalar"
+      aria-label={t('Uygulamalar')}
     >
       <div className="relative w-full" style={{ height: totalHeight }}>
         {visibleApplications.map((application, index) => {
@@ -1078,6 +1355,7 @@ const VirtualizedApplicationList = memo(function VirtualizedApplicationList({
               setSize={applications.length}
               selected={selectedAppId === application.id}
               onSelect={onSelect}
+              onContextMenu={onContextMenu}
               sizeUnit={sizeUnit}
             />
           )
@@ -1090,13 +1368,13 @@ const VirtualizedApplicationList = memo(function VirtualizedApplicationList({
 function getSourceLabel(source: InstalledApplication['source']): string {
   switch (source) {
     case 'steam':
-      return 'Steam kitaplığı'
+      return t('Steam kitaplığı')
     case 'epic':
-      return 'Epic Games'
+      return t('Epic Games')
     case 'gog':
-      return 'GOG Galaxy'
+      return t('GOG Galaxy')
     case 'xbox':
-      return 'Xbox / Microsoft'
+      return t('Xbox / Microsoft')
     case 'ea':
       return 'EA'
     case 'ubisoft':
@@ -1106,7 +1384,7 @@ function getSourceLabel(source: InstalledApplication['source']): string {
     case 'riot':
       return 'Riot Games'
     case 'registry':
-      return 'Windows uygulama kaydı'
+      return t('Windows uygulama kaydı')
   }
 }
 
@@ -1139,16 +1417,16 @@ export const ApplicationIcon = memo(function ApplicationIcon({
     source !== 'registry' && sourceBadge[source]
       ? sourceBadge[source]
       : category === 'game'
-        ? 'OY'
+        ? t('OY')
         : category === 'microsoft'
           ? 'MS'
           : category === 'mod'
-            ? 'MOD'
-            : name.trim().slice(0, 2).toLocaleUpperCase('tr-TR') || 'UY'
+            ? t('MOD')
+            : name.trim().slice(0, 2).toLocaleUpperCase(getIntlLocale()) || t('UY')
   return (
     <span
       className={`${sizeClass} relative shrink-0 overflow-hidden rounded-xl border border-white/10 bg-canvas shadow-sm`}
-      aria-label={`${name} uygulama ikonu`}
+      aria-label={t('{name} uygulama ikonu', { name })}
     >
       {dataUrl && !failed ? (
         <img

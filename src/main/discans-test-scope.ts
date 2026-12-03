@@ -1,0 +1,72 @@
+import { appendFile, realpath } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
+import path from 'node:path'
+
+export function getDiscansTestRoot(): string | null {
+  const configuredRoot = process.env.DISCANS_TEST_ROOT?.trim()
+  if (!configuredRoot) return null
+  if (!path.isAbsolute(configuredRoot)) {
+    throw new Error('DISCANS_TEST_ROOT mutlak bir klasör yolu olmalıdır.')
+  }
+
+  let root: string
+  try {
+    root = realpathSync(configuredRoot)
+  } catch (error) {
+    throw new Error(
+      `DISCANS_TEST_ROOT klasörü doğrulanamadı: ${
+        error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
+      }`
+    )
+  }
+  if (root === path.parse(root).root) {
+    throw new Error('DISCANS_TEST_ROOT bir sürücü veya dosya sistemi kökü olamaz.')
+  }
+  return root
+}
+
+export function isWithinDiscansTestRoot(
+  candidate: string,
+  root = getDiscansTestRoot(),
+  allowRoot = false
+): boolean {
+  if (!root) return true
+  const relative = path.relative(root, path.resolve(candidate))
+  return (
+    (allowRoot && relative === '') ||
+    (relative !== '' &&
+      relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  )
+}
+
+export async function assertDiscansTestPath(
+  candidate: string,
+  description: string,
+  root = getDiscansTestRoot(),
+  allowRoot = false
+): Promise<string> {
+  if (!root) return path.resolve(candidate)
+  if (!isWithinDiscansTestRoot(candidate, root, allowRoot)) {
+    throw new Error(`${description} DISCANS_TEST_ROOT dışında olamaz.`)
+  }
+
+  let resolved = path.resolve(candidate)
+  try {
+    resolved = await realpath(candidate)
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+  }
+  if (!isWithinDiscansTestRoot(resolved, root, allowRoot)) {
+    throw new Error(`${description} DISCANS_TEST_ROOT dışına yönlenemez.`)
+  }
+  return resolved
+}
+
+export async function recordDiscansTestEvent(event: string): Promise<void> {
+  const root = getDiscansTestRoot()
+  if (!root) return
+  await appendFile(path.join(root, '.discans-test-events.jsonl'), `${JSON.stringify({ event })}\n`, 'utf8')
+}

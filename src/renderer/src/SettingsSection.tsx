@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AppSettings } from '../../shared/app-settings'
+import type { UpdateStatus } from '../../shared/auto-updater'
+import { LOCALE_NAMES, SUPPORTED_LOCALES, t, useI18n, type Locale } from './i18n'
+import { useDelayedLoading } from './use-delayed-loading'
 
 function formatBytes(bytes: number | null, unit: 'auto' | 'gb' | 'mb'): string {
-  if (bytes === null) return 'Kullanım bilgisi alınamıyor'
+  if (bytes === null) return t('Kullanım bilgisi alınamıyor')
   if (unit === 'mb') return `${(bytes / 1024 ** 2).toFixed(1)} MB`
   if (unit === 'gb') return `${(bytes / 1024 ** 3).toFixed(2)} GB`
   if (bytes < 1024) return `${bytes} B`
@@ -39,20 +42,54 @@ function SettingRow({
 export default function SettingsSection({
   settings,
   cacheBytes,
+  cacheLoading,
   busy,
+  updateStatus,
+  onLanguageChange,
   onUpdate,
-  onClearCache
+  onClearCache,
+  onCheckUpdates
 }: {
   settings: AppSettings
   cacheBytes: number | null
+  cacheLoading: boolean
   busy: boolean
+  updateStatus: UpdateStatus | null
+  onLanguageChange: (locale: Locale) => void
   onUpdate: (settings: AppSettings) => void
   onClearCache: () => void
+  onCheckUpdates: () => void
 }) {
+  const { locale } = useI18n()
   const [excludedText, setExcludedText] = useState(settings.excludedFolders.join('\n'))
   const [minimumBoxPercent, setMinimumBoxPercent] = useState(settings.treemapMinBoxPercent)
+  const showCacheLoading = useDelayedLoading(cacheLoading)
   useEffect(() => setExcludedText(settings.excludedFolders.join('\n')), [settings.excludedFolders])
   useEffect(() => setMinimumBoxPercent(settings.treemapMinBoxPercent), [settings.treemapMinBoxPercent])
+
+  const updateStatusLabel = !updateStatus
+    ? t('Güncelleme durumu yükleniyor…')
+    : updateStatus.error === 'check-failed'
+      ? t('Güncellemeler denetlenemedi. Ağ bağlantınızı kontrol edip yeniden deneyin.')
+      : updateStatus.phase === 'checking'
+        ? t('Güncellemeler denetleniyor…')
+        : updateStatus.phase === 'up-to-date'
+          ? t('Uygulama güncel.')
+          : updateStatus.phase === 'available'
+            ? t('Güncelleme mevcut (v{version})', { version: updateStatus.version ?? '' })
+            : updateStatus.phase === 'downloading'
+              ? t('Güncelleme indiriliyor: {percent}%', {
+                  percent: Math.floor(updateStatus.percent ?? 0)
+                })
+              : updateStatus.phase === 'retrying'
+                ? t('İndirme yeniden denenecek.')
+                : updateStatus.phase === 'downloaded'
+                  ? t('Güncelleme indirildi.')
+                  : !updateStatus.supported
+                    ? t('Güncellemeler yalnızca kurulu Windows uygulamasında kullanılabilir.')
+                    : settings.checkForUpdatesAutomatically
+                      ? t('Güncellemeler otomatik olarak denetlenecek.')
+                      : t('Otomatik güncelleme denetimi kapalı.')
 
   function update(patch: Partial<AppSettings>) {
     onUpdate({ ...settings, ...patch })
@@ -60,67 +97,127 @@ export default function SettingsSection({
 
   return (
     <section className="settings-page">
-      <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">Tercihler</p>
-      <h1 className="text-4xl font-semibold tracking-tight">Ayarlar</h1>
+      <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">{t('Tercihler')}</p>
+      <h1 className="text-4xl font-semibold tracking-tight">{t('Ayarlar')}</h1>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-        Tarama görünümünü, uygulama kaldırma güvenliğini ve açılış davranışını kişiselleştirin.
+        {t('Tarama görünümünü, uygulama kaldırma güvenliğini ve açılış davranışını kişiselleştirin.')}
       </p>
 
       <div className="settings-grid mt-6">
         <article className="settings-card">
           <div className="settings-card-heading">
-            <span className="settings-icon" aria-hidden="true">▦</span>
+            <span className="settings-icon" aria-hidden="true">文</span>
             <div>
-              <h2>Tarama &amp; Performans</h2>
-              <p>Disk boyutlarının gösterimi ve tarama kapsamı</p>
+              <h2>{t('Dil')}</h2>
+              <p>{t('Uygulama arayüzü dili. İlk açılışta sistem dili kullanılır; seçiminiz bu cihazda saklanır.')}</p>
             </div>
           </div>
-          <SettingRow title="Varsayılan boyut birimi" description="Otomatik birim veya sabit GB / MB gösterimi.">
+          <SettingRow
+            title={t('Dil')}
+            description={t('Desteklenen dillerden birini seçin.')}
+          >
+            <select
+              className="settings-control"
+              value={locale}
+              onChange={(event) => onLanguageChange(event.target.value as Locale)}
+              aria-label={t('Dil')}
+            >
+              {SUPPORTED_LOCALES.map((supportedLocale) => (
+                <option key={supportedLocale} value={supportedLocale}>
+                  {LOCALE_NAMES[supportedLocale]}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+        </article>
+        <article className="settings-card">
+          <div className="settings-card-heading">
+            <span className="settings-icon" aria-hidden="true">▦</span>
+            <div>
+              <h2>{t('Tarama & Performans')}</h2>
+              <p>{t('Disk boyutlarının gösterimi ve tarama kapsamı')}</p>
+            </div>
+          </div>
+          <SettingRow title={t('Varsayılan boyut birimi')} description={t('Otomatik birim veya sabit GB / MB gösterimi.')}>
             <select
               className="settings-control"
               value={settings.displaySizeUnit}
               onChange={(event) => update({ displaySizeUnit: event.target.value as AppSettings['displaySizeUnit'] })}
             >
-              <option value="auto">Otomatik</option>
+              <option value="auto">{t('Otomatik')}</option>
               <option value="gb">GB</option>
               <option value="mb">MB</option>
             </select>
           </SettingRow>
-          <SettingRow title="Boyut hesabı" description="Mantıksal dosya boyutu veya diskte ayrılan alan.">
+          <SettingRow title={t('Boyut hesabı')} description={t('Mantıksal dosya boyutu veya diskte ayrılan alan.')}>
             <select
               className="settings-control"
               value={settings.displaySizeBasis}
               onChange={(event) => update({ displaySizeBasis: event.target.value as AppSettings['displaySizeBasis'] })}
             >
-              <option value="logical">Mantıksal boyut</option>
-              <option value="allocated">Ayrılmış alan</option>
+              <option value="logical">{t('Mantıksal boyut')}</option>
+              <option value="allocated">{t('Ayrılmış alan')}</option>
             </select>
           </SettingRow>
           <SettingRow
-            title="Gizli / sistem öğelerini dahil et"
-            description="Nokta ile başlayan gizli öğeleri ve korumalı Windows klasörlerini tarar; erişim kısıtları yine uygulanır."
+            title={t('Büyük dosya eşiği')}
+            description={t('Büyük dosyalar kartında listelenecek dosyaların en küçük boyutu.')}
+          >
+            <select
+              className="settings-control"
+              value={settings.largeFileThresholdMb}
+              onChange={(event) =>
+                update({
+                  largeFileThresholdMb: Number(
+                    event.target.value
+                  ) as AppSettings['largeFileThresholdMb']
+                })
+              }
+            >
+              <option value={100}>100 MB</option>
+              <option value={250}>250 MB</option>
+              <option value={500}>500 MB</option>
+              <option value={1024}>1 GB</option>
+              <option value={2048}>2 GB</option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            title={t('Gizli / sistem öğelerini dahil et')}
+            description={t('Nokta ile başlayan gizli öğeleri ve korumalı Windows klasörlerini tarar; erişim kısıtları yine uygulanır.')}
           >
             <input
               className="settings-toggle"
               type="checkbox"
               checked={settings.includeHiddenSystem}
               onChange={(event) => update({ includeHiddenSystem: event.target.checked })}
-              aria-label="Gizli ve sistem öğelerini dahil et"
+              aria-label={t('Gizli ve sistem öğelerini dahil et')}
             />
           </SettingRow>
-          <SettingRow title="Maksimum tarama derinliği" description="0 seçeneği sınırsız derinlikte tarar.">
+          <SettingRow
+            title={t('Gelişmiş ayrıntıları göster (tanınmayan ve okunamayan öğeler)')}
+            description={t('Tanınmayan büyük klasörleri ve okunamayan öğeleri Genel Bakış’ın en altında gösterir.')}
+          >
+            <input
+              className="settings-toggle"
+              type="checkbox"
+              checked={settings.showAdvancedDetails}
+              onChange={(event) => update({ showAdvancedDetails: event.target.checked })}
+              aria-label={t('Gelişmiş ayrıntıları göster (tanınmayan ve okunamayan öğeler)')}
+            />
+          </SettingRow>
+          <SettingRow title={t('Maksimum tarama derinliği')} description={t('0 seçeneği sınırsız derinlikte tarar.')}>
             <select
               className="settings-control"
               value={settings.scanDepthLimit}
               onChange={(event) => update({ scanDepthLimit: Number(event.target.value) })}
             >
-              <option value={0}>Sınırsız</option>
-              <option value={8}>8 seviye</option>
-              <option value={16}>16 seviye</option>
-              <option value={32}>32 seviye</option>
+              <option value={0}>{t('Sınırsız')}</option>
+              <option value={8}>8 {t('seviye')}</option>
+              <option value={16}>16 {t('seviye')}</option>
+              <option value={32}>32 {t('seviye')}</option>
             </select>
           </SettingRow>
-          <SettingRow title="Treemap minimum kutu eşiği" description="Yüzde eşiğini artırmak küçük kutuları azaltır ve görünümü sadeleştirir.">
+          <SettingRow           title={t('Treemap minimum kutu eşiği')} description={t('Yüzde eşiğini artırmak küçük kutuları azaltır ve görünümü sadeleştirir.')}>
             <div className="settings-range">
               <input
                 type="range"
@@ -128,7 +225,7 @@ export default function SettingsSection({
                 max="5"
                 step="0.05"
                 value={minimumBoxPercent}
-                aria-label="Treemap minimum kutu eşiği"
+                aria-label={t('Treemap minimum kutu eşiği')}
                 onChange={(event) => setMinimumBoxPercent(Number(event.target.value))}
                 onPointerUp={() => update({ treemapMinBoxPercent: minimumBoxPercent })}
                 onKeyUp={() => update({ treemapMinBoxPercent: minimumBoxPercent })}
@@ -138,8 +235,8 @@ export default function SettingsSection({
           </SettingRow>
           <div className="settings-row settings-row-stacked">
             <div>
-              <h3 className="text-sm font-semibold">Hariç tutulan klasörler</h3>
-              <p className="mt-1 text-xs leading-5 text-muted">Her satıra tam yol veya klasör adı yazın.</p>
+              <h3 className="text-sm font-semibold">{t('Hariç tutulan klasörler')}</h3>
+              <p className="mt-1 text-xs leading-5 text-muted">{t('Her satıra tam yol veya klasör adı yazın.')}</p>
             </div>
             <textarea
               className="settings-textarea"
@@ -147,7 +244,7 @@ export default function SettingsSection({
               value={excludedText}
               onChange={(event) => setExcludedText(event.target.value)}
               placeholder={'C:\\Games\\Archive\nnode_modules'}
-              aria-label="Hariç tutulan klasör listesi"
+              aria-label={t('Hariç tutulan klasör listesi')}
             />
             <button
               className="button-secondary justify-self-start"
@@ -161,16 +258,16 @@ export default function SettingsSection({
                 })
               }
             >
-              Hariç tutma listesini kaydet
+              {t('Hariç tutma listesini kaydet')}
             </button>
           </div>
-          <SettingRow title="Tarama tamamlanma bildirimi" description="Tamamlandığında masaüstü bildirimi ve kısa sistem sesi.">
+          <SettingRow title={t('Tarama tamamlanma bildirimi')} description={t('Tamamlandığında masaüstü bildirimi ve kısa sistem sesi.')}>
             <input
               className="settings-toggle"
               type="checkbox"
               checked={settings.notifyScanComplete}
               onChange={(event) => update({ notifyScanComplete: event.target.checked })}
-              aria-label="Tarama tamamlanma bildirimlerini etkinleştir"
+              aria-label={t('Tarama tamamlanma bildirimlerini etkinleştir')}
             />
           </SettingRow>
         </article>
@@ -179,11 +276,11 @@ export default function SettingsSection({
           <div className="settings-card-heading">
             <span className="settings-icon" aria-hidden="true">↻</span>
             <div>
-              <h2>Kaldırma &amp; Kalıntı Temizliği</h2>
-              <p>Geri alınabilir ve kontrollü temizlik ayarları</p>
+              <h2>{t('Kaldırma & Kalıntı Temizliği')}</h2>
+              <p>{t('Geri alınabilir ve kontrollü temizlik ayarları')}</p>
             </div>
           </div>
-          <SettingRow title="Varsayılan kalıntı tarama derinliği" description="Her taramada daha sonra değiştirilebilir.">
+          <SettingRow title={t('Varsayılan kalıntı tarama derinliği')} description={t('Her taramada daha sonra değiştirilebilir.')}>
             <select
               className="settings-control"
               value={settings.defaultLeftoverScanDepth}
@@ -193,36 +290,36 @@ export default function SettingsSection({
                 })
               }
             >
-              <option value="safe">Güvenli</option>
-              <option value="medium">Orta</option>
-              <option value="advanced">Gelişmiş</option>
+              <option value="safe">{t('Güvenli')}</option>
+              <option value="medium">{t('Orta')}</option>
+              <option value="advanced">{t('Gelişmiş')}</option>
             </select>
           </SettingRow>
           <SettingRow
-            title="Kaldırma öncesi kayıt defteri yedeği"
-            description="Kaldırıcı başlatılmadan önce uygulamanın Uninstall kayıt girdisini karantinaya yedekler."
+            title={t('Kaldırma öncesi kayıt defteri yedeği')}
+            description={t('Kaldırıcı başlatılmadan önce uygulamanın Uninstall kayıt girdisini karantinaya yedekler.')}
           >
             <input
               className="settings-toggle"
               type="checkbox"
               checked={settings.backupRegistryBeforeUninstall}
               onChange={(event) => update({ backupRegistryBeforeUninstall: event.target.checked })}
-              aria-label="Kaldırma öncesi kayıt defteri yedeği al"
+              aria-label={t('Kaldırma öncesi kayıt defteri yedeği al')}
             />
           </SettingRow>
           <SettingRow
-            title="Silinen öğeleri karantinaya gönder"
-            description="Kapalıysa onaylanan temizlik kalıcıdır ve geri alınamaz."
+            title={t('Silinen öğeleri karantinaya gönder')}
+            description={t('Kapalıysa onaylanan temizlik kalıcıdır ve geri alınamaz.')}
           >
             <input
               className="settings-toggle"
               type="checkbox"
               checked={settings.preferQuarantine}
               onChange={(event) => update({ preferQuarantine: event.target.checked })}
-              aria-label="Temizlenen öğeleri karantinaya gönder"
+              aria-label={t('Temizlenen öğeleri karantinaya gönder')}
             />
           </SettingRow>
-          <SettingRow title="Karantina saklama süresi" description="Eski kayıtlar otomatik silinmez; Karantina sayfasından istenince temizlenir.">
+          <SettingRow title={t('Karantina saklama süresi')} description={t('Eski kayıtlar otomatik silinmez; Karantina sayfasından istenince temizlenir.')}>
             <select
               className="settings-control"
               value={settings.quarantineRetentionDays}
@@ -230,22 +327,62 @@ export default function SettingsSection({
                 update({ quarantineRetentionDays: Number(event.target.value) as AppSettings['quarantineRetentionDays'] })
               }
             >
-              <option value={0}>Süresiz</option>
-              <option value={30}>30 gün</option>
-              <option value={90}>90 gün</option>
+              <option value={0}>{t('Süresiz')}</option>
+              <option value={30}>30 {t('gün')}</option>
+              <option value={90}>90 {t('gün')}</option>
             </select>
           </SettingRow>
         </article>
 
         <article className="settings-card">
           <div className="settings-card-heading">
-            <span className="settings-icon" aria-hidden="true">◉</span>
+            <span className="settings-icon" aria-hidden="true">↻</span>
             <div>
-              <h2>Genel &amp; Görünüm</h2>
-              <p>Pencere davranışı ve tarama önbelleği</p>
+              <h2>{t('Güncellemeler')}</h2>
+              <p>{t('Discans güncellemelerini GitHub Releases üzerinden denetleyin.')}</p>
             </div>
           </div>
-          <SettingRow title="Uygulama başlangıç penceresi" description="Seçim hem sonraki açılışta hem hemen uygulanır.">
+          <SettingRow
+            title={t('Güncellemeleri otomatik denetle')}
+            description={t('Uygulama açıldıktan 10 saniye sonra ve altı saatte bir güncelleme aranır.')}
+          >
+            <input
+              className="settings-toggle"
+              type="checkbox"
+              checked={settings.checkForUpdatesAutomatically}
+              onChange={(event) => update({ checkForUpdatesAutomatically: event.target.checked })}
+              aria-label={t('Güncellemeleri otomatik denetle')}
+            />
+          </SettingRow>
+          <p className="mt-4 text-sm text-muted" role="status" aria-live="polite">
+            {updateStatusLabel}
+          </p>
+          <div className="settings-actions">
+            <button
+              className="button-secondary"
+              disabled={
+                !updateStatus?.supported ||
+                updateStatus.phase === 'checking' ||
+                updateStatus.phase === 'downloading' ||
+                updateStatus.phase === 'retrying' ||
+                updateStatus.phase === 'downloaded'
+              }
+              onClick={onCheckUpdates}
+            >
+              {t('Şimdi denetle')}
+            </button>
+          </div>
+        </article>
+
+        <article className="settings-card">
+          <div className="settings-card-heading">
+            <span className="settings-icon" aria-hidden="true">◉</span>
+            <div>
+              <h2>{t('Genel & Görünüm')}</h2>
+              <p>{t('Pencere davranışı ve tarama önbelleği')}</p>
+            </div>
+          </div>
+          <SettingRow title={t('Uygulama başlangıç penceresi')} description={t('Seçim hem sonraki açılışta hem hemen uygulanır.')}>
             <select
               className="settings-control"
               value={settings.windowStartupBehavior}
@@ -253,19 +390,26 @@ export default function SettingsSection({
                 update({ windowStartupBehavior: event.target.value as AppSettings['windowStartupBehavior'] })
               }
             >
-              <option value="normal">Büyük pencere</option>
-              <option value="maximized">Büyütülmüş</option>
-              <option value="fullscreen">Tam ekran</option>
+              <option value="normal">{t('Büyük pencere')}</option>
+              <option value="maximized">{t('Büyütülmüş')}</option>
+              <option value="fullscreen">{t('Tam ekran')}</option>
             </select>
           </SettingRow>
-          <SettingRow title="Tarama önbelleği kullanımı" description="Uygulamanın yerel web depolama alanı için yaklaşık kullanım.">
+          <SettingRow title={t('Tarama önbelleği kullanımı')} description={t('Uygulamanın yerel web depolama alanı için yaklaşık kullanım.')}>
             <span className="settings-value">
-              {formatBytes(cacheBytes, settings.displaySizeUnit)}
+              {showCacheLoading ? (
+                <span className="flex items-center gap-2">
+                  <span className="loading-spinner" aria-hidden="true" />
+                  {t('Yükleniyor…')}
+                </span>
+              ) : (
+                formatBytes(cacheBytes, settings.displaySizeUnit)
+              )}
             </span>
           </SettingRow>
           <div className="settings-actions">
             <button className="button-secondary" disabled={busy} onClick={onClearCache}>
-              Tarama Önbelleğini Temizle
+              {t('Tarama Önbelleğini Temizle')}
             </button>
           </div>
         </article>

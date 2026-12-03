@@ -4,7 +4,17 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()]
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          'workers/storage-classification-worker': resolve(
+            'src/main/workers/storage-classification-worker.ts'
+          )
+        }
+      }
+    }
   },
   preload: {
     plugins: [externalizeDepsPlugin()],

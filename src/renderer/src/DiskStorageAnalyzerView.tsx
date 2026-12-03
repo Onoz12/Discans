@@ -1,18 +1,33 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
-  normalizeCategoryPath,
-  shouldListCategoryStorageNode,
+  removeDiskStoragePathLocally,
   type DiskStorageNode,
   type DiskStorageProgress,
   type DiskStorageResult,
   type DiskStorageScanSummary,
+  type LargeFileItem,
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { InstalledApplication } from '../../shared/uninstaller'
-import type { AppSettings } from '../../shared/app-settings'
+import type { AppSettings, ListSortOrder } from '../../shared/app-settings'
+import type {
+  NativeContextMenuAction,
+  NativeContextMenuTarget
+} from '../../shared/native-context-menu'
+import { sortListItems } from '../../shared/list-sorting'
+import { computeVisibleDepth } from '../../shared/treemap-depth'
 import DesktopOnlyNotice from './DesktopOnlyNotice'
+import { ReportableError } from './FeedbackWidget'
+import ListSortControl from './ListSortControl'
+import LoadingStatus from './LoadingStatus'
 import { ApplicationIcon } from './UninstallerSection'
 import { announceQuarantineChanged } from './quarantine-events'
+import { announceToast } from './toast-events'
+import { createActivityId, endActivity, startActivity, updateActivity } from './activity-store'
+import { getIntlLocale, t } from './i18n'
+import { useDelayedLoading } from './use-delayed-loading'
+import { getNativeContextMenuLabels, showNativeContextMenu } from './native-context-menu-labels'
 
 function formatBytes(bytes: number | null, unit: AppSettings['displaySizeUnit'] = 'auto'): string {
   if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return '—'
@@ -30,15 +45,15 @@ function formatBytes(bytes: number | null, unit: AppSettings['displaySizeUnit'] 
 }
 
 function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds)) return 'Hesaplanıyor…'
-  if (seconds < 60) return `${Math.ceil(seconds)} sn`
+  if (!Number.isFinite(seconds)) return t('Hesaplanıyor…')
+  if (seconds < 60) return t('{count} sn', { count: Math.ceil(seconds) })
   const minutes = Math.ceil(seconds / 60)
-  if (minutes < 60) return `${minutes} dk`
-  return `${Math.floor(minutes / 60)} sa ${minutes % 60} dk`
+  if (minutes < 60) return t('{count} dk', { count: minutes })
+  return t('{hours} sa {minutes} dk', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
 }
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Beklenmeyen bir hata oluştu.'
+  return error instanceof Error ? error.message : t('Beklenmeyen bir hata oluştu.')
 }
 
 const registryGroups = [
@@ -93,14 +108,22 @@ interface DiskStorageAnalyzerViewProps {
     fileSummaries: DiskStorageScanSummary['fileSummaries']
     modFolders: DiskStorageScanSummary['modFolders']
     cachedAt: number
+    isStale?: boolean
   } | null
   settings: AppSettings
   onResult: (
     result: DiskStorageResult | null,
     fileSummaries?: StorageCategoryFileSummaries,
-    modFolders?: DiskStorageScanSummary['modFolders']
+    modFolders?: DiskStorageScanSummary['modFolders'],
+    isStale?: boolean
   ) => void
   onBusyChange: (busy: boolean) => void
+  onPreparingChange: (preparing: boolean) => void
+  onSettingsChange: (settings: AppSettings) => void
+  onApplicationMenuAction?: (
+    appId: string,
+    action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
+  ) => void
 }
 
 export default function DiskStorageAnalyzerView({
@@ -109,7 +132,10 @@ export default function DiskStorageAnalyzerView({
   cachedSnapshot,
   settings,
   onResult,
-  onBusyChange
+  onBusyChange,
+  onPreparingChange,
+  onSettingsChange,
+  onApplicationMenuAction
 }: DiskStorageAnalyzerViewProps) {
   const desktopAvailable =
     typeof window !== 'undefined' &&
@@ -117,18 +143,20 @@ export default function DiskStorageAnalyzerView({
     typeof window.diskStorageAnalyzer?.scan === 'function' &&
     typeof window.diskStorageAnalyzer?.onProgress === 'function'
   const [result, setResult] = useState<DiskStorageResult | null>(null)
-  const [fileSummaries, setFileSummaries] = useState<StorageCategoryFileSummaries | null>(null)
-  const [modFolders, setModFolders] = useState<DiskStorageScanSummary['modFolders']>([])
   const [applications, setApplications] = useState<InstalledApplication[]>([])
+  const [applicationsLoading, setApplicationsLoading] = useState(true)
   const [ancestors, setAncestors] = useState<DiskStorageNode[]>([])
-  const [treemapDepth, setTreemapDepth] = useState(3)
   const [busy, setBusy] = useState(false)
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [dataStale, setDataStale] = useState(false)
+  const [scanId, setScanId] = useState<string | null>(null)
   const [activeCategory, setActiveCategory] = useState<RegistryGroupKey | null>(null)
   const requestId = useRef(0)
+  const applicationLoadRequest = useRef(0)
   const lastStartedScan = useRef<string | null>(null)
+  const showApplicationsLoading = useDelayedLoading(applicationsLoading)
 
   const handleTreemapDrillDown = useCallback((node: DiskStorageNode) => {
     setAncestors((current) => [...current, node])
@@ -137,40 +165,64 @@ export default function DiskStorageAnalyzerView({
 
   useEffect(() => {
     setActiveCategory(null)
+    setScanId(null)
   }, [selectedPath])
 
   useEffect(() => {
     if (!cachedSnapshot || cachedSnapshot.result.rootPath !== selectedPath) return
     setResult(cachedSnapshot.result)
-    setFileSummaries(cachedSnapshot.fileSummaries)
-    setModFolders(cachedSnapshot.modFolders)
+    setDataStale(cachedSnapshot.isStale === true)
   }, [cachedSnapshot, selectedPath])
 
   useEffect(() => {
     let active = true
     async function loadApplications() {
+      const currentRequest = ++applicationLoadRequest.current
       if (!desktopAvailable) {
+        if (active && currentRequest === applicationLoadRequest.current) {
+          setApplicationsLoading(false)
+        }
         return
       }
+      const activityId = createActivityId('disk-app-list')
+      startActivity(activityId, t('Uygulama listesi yenileniyor…'))
+      setApplicationsLoading(true)
       try {
         const inventory = await window.uninstaller.listInstalledApplications()
-        if (!active) return
+        if (!active || currentRequest !== applicationLoadRequest.current) return
         setApplications(inventory.applications)
       } catch (cause) {
-        if (active) setError(`Yüklü uygulamalar listelenemedi: ${getErrorMessage(cause)}`)
+        if (active && currentRequest === applicationLoadRequest.current) {
+          setError(t('Yüklü uygulamalar listelenemedi: {error}', {
+            error: getErrorMessage(cause)
+          }))
+        }
+      } finally {
+        endActivity(activityId)
+        if (active && currentRequest === applicationLoadRequest.current) {
+          setApplicationsLoading(false)
+        }
       }
     }
     void loadApplications()
-    const refreshApplications = () => void loadApplications()
-    const unsubscribe = window.uninstaller?.onUninstallComplete(refreshApplications)
-    window.addEventListener('focus', refreshApplications)
-
     return () => {
       active = false
-      unsubscribe?.()
-      window.removeEventListener('focus', refreshApplications)
     }
   }, [desktopAvailable])
+
+  useEffect(() => {
+    return window.diskStorageAnalyzer?.onProgress((progress) => {
+      const label =
+        progress.stage === 'classifying'
+          ? t('Dosyalar sınıflandırılıyor')
+          : progress.stage === 'preparing'
+            ? t('Tarama sonuçları hazırlanıyor')
+            : progress.stage === 'done'
+              ? t('Tarama tamamlandı')
+              : t('Disk inceleniyor')
+      updateActivity('disk-scan', label)
+    })
+  }, [])
 
   useEffect(() => {
     if (!selectedPath || scanTrigger === 0) return
@@ -180,26 +232,47 @@ export default function DiskStorageAnalyzerView({
     void handleScan()
   }, [selectedPath, scanTrigger])
 
+  useEffect(() => {
+    if (
+      !result ||
+      busy ||
+      result.largeFileThresholdMb === settings.largeFileThresholdMb
+    ) {
+      return
+    }
+    void handleScan()
+  }, [busy, result, settings.largeFileThresholdMb])
+
   async function handleScan(): Promise<boolean> {
     if (!selectedPath) return false
     const activeRequest = ++requestId.current
     setNotice('')
+    onPreparingChange(false)
     setBusy(true)
     setPaused(false)
     onBusyChange(true)
+    setScanId(null)
     setResult(null)
-    setFileSummaries(null)
-    setModFolders([])
     onResult(null)
     setError('')
     setAncestors([])
     setActiveCategory(null)
+    startActivity('disk-scan', t('Disk inceleniyor'), async () => {
+      try {
+        await window.diskStorageAnalyzer?.cancelScan()
+      } catch (cause) {
+        setError(getErrorMessage(cause))
+      }
+    })
     try {
       const api = window.diskStorageAnalyzer
       if (!api || typeof api.scan !== 'function') {
-        throw new Error('Disk tarama IPC bağlantısı yüklenemedi.')
+        throw new Error(t('Disk tarama IPC bağlantısı yüklenemedi.'))
       }
       const scanSummary: DiskStorageScanSummary = await api.scan(selectedPath)
+      if (activeRequest !== requestId.current) return false
+      updateActivity('disk-scan', t('Tarama sonuçları hazırlanıyor'))
+      onPreparingChange(true)
       let scanResult: DiskStorageResult
       try {
         if (activeRequest !== requestId.current) return false
@@ -217,7 +290,7 @@ export default function DiskStorageAnalyzerView({
             if (parentPath !== null) {
               const parent = nodesByPath.get(parentPath)
               if (!parent) {
-                throw new Error('Tarama sonucu parçaları beklenmeyen sırada alındı.')
+                throw new Error(t('Tarama sonucu parçaları beklenmeyen sırada alındı.'))
               }
               parent.children.push(node)
             }
@@ -226,7 +299,7 @@ export default function DiskStorageAnalyzerView({
         }
         const rootNode = nodesByPath.get(scanSummary.rootPath)
         if (!rootNode || nodesByPath.size !== scanSummary.nodeCount) {
-          throw new Error('Tarama sonucu eksik alındı. Lütfen yeniden tarayın.')
+          throw new Error(t('Tarama sonucu eksik alındı. Lütfen yeniden tarayın.'))
         }
         const { scanId: _scanId, nodeCount: _nodeCount, ...resultSummary } = scanSummary
         scanResult = { ...resultSummary, children: rootNode.children }
@@ -235,8 +308,8 @@ export default function DiskStorageAnalyzerView({
       }
       if (activeRequest !== requestId.current) return false
       setResult(scanResult)
-      setFileSummaries(scanSummary.fileSummaries)
-      setModFolders(scanSummary.modFolders)
+      setScanId(scanSummary.scanId)
+      setDataStale(false)
       onResult(scanResult, scanSummary.fileSummaries, scanSummary.modFolders)
       return true
     } catch (cause) {
@@ -247,19 +320,107 @@ export default function DiskStorageAnalyzerView({
       return false
     } finally {
       if (activeRequest === requestId.current) {
+        onPreparingChange(false)
         setBusy(false)
         onBusyChange(false)
+        endActivity('disk-scan')
       }
     }
   }
 
-  async function refreshAfterCategoryRemoval(status: 'quarantined' | 'deleted') {
-    const refreshed = await handleScan()
-    setNotice(
-      status === 'quarantined'
-        ? `Öğe karantinaya alındı.${refreshed ? ' Disk sonuçları yenilendi.' : ' Tarama yenilenemedi; yeniden tarayın.'}`
-        : `Öğe kalıcı olarak silindi.${refreshed ? ' Disk sonuçları yenilendi.' : ' Tarama yenilenemedi; yeniden tarayın.'}`
-    )
+  function applyLocalRemoval(
+    itemPath: string,
+    status: 'quarantined' | 'deleted',
+    fallbackBytes: number | null
+  ): void {
+    let removedBytes = fallbackBytes
+    if (result) {
+      const update = removeDiskStoragePathLocally(result, itemPath, applications)
+      if (update) {
+        removedBytes = update.removedNode.sizeBytes
+        setResult(update.result)
+        onResult(update.result, undefined, undefined, true)
+        setAncestors((current) => {
+          let children = update.result.children
+          const next: DiskStorageNode[] = []
+          for (const ancestor of current) {
+            const replacement = children.find((node) => node.path === ancestor.path)
+            if (!replacement) break
+            next.push(replacement)
+            children = replacement.children
+          }
+          return next
+        })
+      } else {
+        onResult(result, undefined, undefined, true)
+      }
+    }
+    setDataStale(true)
+    const count = 1
+    const size = removedBytes === null ? '' : formatBytes(removedBytes, settings.displaySizeUnit)
+    if (status === 'quarantined') {
+      announceToast(
+        removedBytes === null
+          ? t('{count} öğe karantinaya alındı.', { count })
+          : t('{count} öğe karantinaya alındı ({size})', { count, size })
+      )
+    } else {
+      announceToast(
+        removedBytes === null
+          ? t('{count} öğe silindi.', { count })
+          : t('{count} öğe silindi ({size})', { count, size })
+      )
+    }
+  }
+
+  async function handleNativeContextMenu(
+    target: NativeContextMenuTarget,
+    fallbackPath: string,
+    fallbackBytes: number | null
+  ): Promise<void> {
+    try {
+      const action = await showNativeContextMenu(target)
+      if (!action) return
+      if (action === 'open') {
+        if (target.kind === 'application') {
+          await window.uninstaller.openInstallLocation(target.appId)
+        } else {
+          const api = window.diskStorageAnalyzer
+          if (!api?.openInExplorer) throw new Error(t('Dosya Gezgini bağlantısı kullanılamıyor.'))
+          await api.openInExplorer(target)
+        }
+        return
+      }
+      if (action === 'copy') {
+        const api = window.nativeContextMenu
+        if (!api) throw new Error(t('Bağlam menüsü kullanılamıyor.'))
+        await api.copyPath(target)
+        return
+      }
+      if (action === 'uninstall' || action === 'scan-leftovers') {
+        if (target.kind === 'application') {
+          onApplicationMenuAction?.(target.appId, action)
+        }
+        return
+      }
+
+      const activityId = createActivityId('context-menu-remove')
+      startActivity(activityId, t('Öğe kaldırılıyor…'))
+      try {
+        const api = window.diskStorageAnalyzer
+        if (!api?.removeCategoryItem) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
+        const result = await api.removeCategoryItem(target, action, getNativeContextMenuLabels())
+        if (result.status === 'cancelled') return
+        if (result.status === 'quarantined') announceQuarantineChanged()
+        applyLocalRemoval(fallbackPath, result.status, fallbackBytes)
+      } finally {
+        endActivity(activityId)
+      }
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    }
   }
 
   const handlePauseScan = useCallback(async () => {
@@ -284,7 +445,7 @@ export default function DiskStorageAnalyzerView({
     try {
       await window.diskStorageAnalyzer?.cancelScan()
       setPaused(false)
-      setError('Disk taraması durduruldu.')
+      setError(t('Disk taraması durduruldu.'))
     } catch (cause) {
       setError(getErrorMessage(cause))
     }
@@ -356,7 +517,7 @@ export default function DiskStorageAnalyzerView({
       },
       {
         key: 'media',
-        label: 'Fotoğraf / Video',
+        label: 'Büyük dosyalar ve medya',
         bytes: categoryBytes.media,
         color: '#fb923c'
       },
@@ -380,13 +541,9 @@ export default function DiskStorageAnalyzerView({
       settings.displaySizeBasis === 'allocated' ? node.allocatedSizeBytes : node.sizeBytes,
     [settings.displaySizeBasis]
   )
-  const sortedChildren = useMemo(
-    () => [...children].sort((left, right) => getNodeSize(right) - getNodeSize(left)),
-    [children, getNodeSize]
-  )
   const childrenTotalBytes = useMemo(
-    () => sortedChildren.reduce((sum, node) => sum + getNodeSize(node), 0),
-    [getNodeSize, sortedChildren]
+    () => children.reduce((sum, node) => sum + getNodeSize(node), 0),
+    [children, getNodeSize]
   )
   const applicationsByCategory = useMemo(() => {
     const groups: Record<InstalledApplication['category'], InstalledApplication[]> = {
@@ -402,208 +559,54 @@ export default function DiskStorageAnalyzerView({
     }
     return groups
   }, [applications])
-  const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => {
-    const categoryStates = registryGroups.map((group) => {
-      const categoryApplications = getApplicationsForGroup(group.key, applicationsByCategory)
-      const knownPaths = new Set(
-        categoryApplications
-          .map((application) => application.installLocation.toLocaleLowerCase('en-US'))
-          .filter(Boolean)
-      )
-      let additionalItems = 0
-      const matchingModFolders = group.key === 'mod-tool' ? modFolders : []
-      for (const folder of matchingModFolders) {
-        const key = folder.path.toLocaleLowerCase('en-US')
-        if (knownPaths.has(key)) continue
-        knownPaths.add(key)
-        additionalItems += 1
-      }
-      return {
-        key: group.key,
-        knownPaths,
-        installedGamePaths: new Set(
-          (group.key === 'game' ? categoryApplications : [])
-            .map((application) => normalizeCategoryPath(application.installLocation))
-            .filter(Boolean)
-        ),
-        discoveredModPaths: new Set(
-          matchingModFolders.map((folder) => normalizeCategoryPath(folder.path))
-        ),
-        count: categoryApplications.length + additionalItems,
-        storageCount: 0
-      }
-    })
-    const pending = result ? [...result.children] : []
-    while (pending.length > 0) {
-      const node = pending.pop()
-      if (!node) continue
-      for (const child of node.children) pending.push(child)
-      const key = node.path.toLocaleLowerCase('en-US')
-      for (const state of categoryStates) {
-        if (
-          node.type === 'directory' &&
-          state.key !== 'game' &&
-          state.key !== 'mod-tool' &&
-          state.key !== 'media'
-        ) {
-          continue
-        }
-        if (
-          node.type === 'file' &&
-          state.key !== 'media' &&
-          node.category !== state.key
-        ) {
-          continue
-        }
-        if (
-          state.knownPaths.has(key) ||
-          !shouldListCategoryStorageNode(
-            state.key,
-            node,
-            state.installedGamePaths,
-            state.discoveredModPaths
-          )
-        ) {
-          continue
-        }
-        state.storageCount += 1
-      }
-    }
-    const counts: Record<RegistryGroupKey, number> = {
-      game: 0,
-      'mod-tool': 0,
-      microsoft: 0,
-      application: 0,
-      media: 0
-    }
-    for (const state of categoryStates) {
-      counts[state.key] = state.count + Math.min(state.storageCount, 100)
-    }
-    return counts
-  }, [applicationsByCategory, modFolders, result])
+  const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => ({
+    game: applicationsByCategory.game.length,
+    'mod-tool': applicationsByCategory.mod.length,
+    microsoft: applicationsByCategory.microsoft.length,
+    application: applicationsByCategory['desktop-application'].length,
+    media: result?.largeFiles?.length ?? 0
+  }), [applicationsByCategory, result])
+
+  const getApplicationScanSize = useCallback(
+    (application: InstalledApplication) =>
+      settings.displaySizeBasis === 'allocated'
+        ? result?.applicationAllocatedSizes?.[application.id] ?? null
+        : result?.applicationSizes?.[application.id] ?? null,
+    [result, settings.displaySizeBasis]
+  )
+
   const categoryDetails = useMemo<CategoryDetailsData>(() => {
     if (!activeCategory || !result) return { items: [], hasMoreStorageItems: false }
-    const group = registryGroups.find((item) => item.key === activeCategory)
-    if (!group) return { items: [], hasMoreStorageItems: false }
-
     const categoryApplications = getApplicationsForGroup(activeCategory, applicationsByCategory)
-    const items: CategoryDetailsItem[] = categoryApplications.map((application) => ({
-      id: `application:${application.id}`,
-      name: application.name,
-      sizeBytes: application.sizeBytes,
-      typeLabel: `${application.kind === 'game' ? 'Oyun' : 'Uygulama'} · ${
-        application.installationState === 'orphaned' ? 'Kalıntı' : 'Yüklü'
-      } · ${getApplicationSourceLabel(application.source)}`,
-      path: application.installLocation || null,
-      isDirectory: true,
-      application
-    }))
-    const installedGamePaths = new Set(
-      (activeCategory === 'game' ? categoryApplications : [])
-        .map((application) => normalizeCategoryPath(application.installLocation))
-        .filter(Boolean)
-    )
-    const discoveredModPaths = new Set(
-      (activeCategory === 'mod-tool' ? modFolders : []).map((folder) =>
-        normalizeCategoryPath(folder.path)
-      )
-    )
-    const knownPaths = new Set(
-      items
-        .map((item) => item.path?.toLocaleLowerCase('en-US'))
-        .filter((itemPath): itemPath is string => Boolean(itemPath))
-    )
-
-    if (activeCategory === 'mod-tool') {
-      for (const folder of modFolders) {
-        const key = folder.path.toLocaleLowerCase('en-US')
-        if (knownPaths.has(key)) continue
-        knownPaths.add(key)
-        items.push({
-          id: `mod-folder:${folder.path}`,
-          name: folder.name,
-          sizeBytes: folder.sizeBytes,
-          typeLabel: 'Mod klasörü',
-          path: folder.path,
-          isDirectory: true
-        })
+    if (activeCategory !== 'media') {
+      return {
+        items: categoryApplications.map((application) => ({
+          id: `application:${application.id}`,
+          name: application.name,
+          sizeBytes: getApplicationScanSize(application),
+          typeLabel: `${application.kind === 'game' ? 'Oyun' : 'Uygulama'} · Yüklü · ${getApplicationSourceLabel(application.source)}`,
+          path: application.installLocation || null,
+          isDirectory: true,
+          application
+        })),
+        hasMoreStorageItems: false
       }
     }
 
-    const storageItems: CategoryDetailsItem[] = []
-    let matchingStorageCount = 0
-    const pending = [...result.children]
-    while (pending.length > 0) {
-      const node = pending.pop()
-      if (!node) continue
-      for (const child of node.children) pending.push(child)
-
-      if (
-        !shouldListCategoryStorageNode(
-          activeCategory,
-          node,
-          installedGamePaths,
-          discoveredModPaths
-        )
-      ) {
-        continue
-      }
-
-      const key = node.path.toLocaleLowerCase('en-US')
-      if (knownPaths.has(key)) continue
-      matchingStorageCount += 1
-      const sizeBytes = node.sizeBytes
-      let low = 0
-      let high = storageItems.length
-      while (low < high) {
-        const middle = Math.floor((low + high) / 2)
-        if ((storageItems[middle].sizeBytes ?? 0) >= sizeBytes) low = middle + 1
-        else high = middle
-      }
-      if (low >= 100 && storageItems.length >= 100) continue
-      storageItems.splice(low, 0, {
-        id: `storage:${node.path}`,
-        name: node.name,
-        sizeBytes,
-        typeLabel:
-          activeCategory === 'game'
-            ? node.type === 'directory'
-              ? 'Oyun klasörü · Disk kırılımı'
-              : 'Oyun dosyası · Disk kırılımı'
-            : activeCategory === 'mod-tool'
-              ? node.type === 'directory'
-                ? 'Mod klasörü · Disk kırılımı'
-                : 'Mod dosyası'
-              : activeCategory === 'media'
-                ? node.type === 'directory'
-                  ? 'Medya klasörü'
-                  : 'Medya / büyük dosya'
-                : activeCategory === 'microsoft'
-                  ? 'Büyük Microsoft dosyası'
-                  : 'Büyük uygulama dosyası',
-        path: node.path,
-        isDirectory: node.type === 'directory'
-      })
-      if (storageItems.length > 100) storageItems.pop()
-    }
-
-    const hasMoreStorageItems = matchingStorageCount > 100
-    items.push(...storageItems)
-    items.sort((left, right) => (right.sizeBytes ?? -1) - (left.sizeBytes ?? -1))
-    return { items, hasMoreStorageItems }
-  }, [activeCategory, applicationsByCategory, modFolders, result])
+    return { items: [], hasMoreStorageItems: false }
+  }, [activeCategory, applicationsByCategory, getApplicationScanSize, result])
 
   return (
     <section>
       <div className="mb-8">
         <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">
-          Genel bakış
+          {t('Genel bakış')}
         </p>
-        <h1 className="text-4xl font-semibold tracking-tight">Neler disk alanınızı kullanıyor?</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">{t('Neler disk alanınızı kullanıyor?')}</h1>
         <p className="mt-3 max-w-2xl text-muted">
           {selectedPath
-            ? `${selectedPath} üzerindeki büyük alanlar ve uygulamalar burada özetlenir.`
-            : 'Diskteki büyük alanları ve uygulamaları sade bir özetle görün.'}
+            ? t('{path} üzerindeki büyük alanlar ve uygulamalar burada özetlenir.', { path: selectedPath })
+            : t('Diskteki büyük alanları ve uygulamaları sade bir özetle görün.')}
         </p>
       </div>
 
@@ -623,7 +626,15 @@ export default function DiskStorageAnalyzerView({
           className="mb-5 rounded-xl border border-red-400/20 bg-red-400/5 px-4 py-3 text-sm text-red-300"
           role="alert"
         >
-          {error}
+          <ReportableError message={error} />
+        </div>
+      )}
+      {dataStale && result && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-yellow-400/25 bg-yellow-400/5 px-4 py-3 text-sm text-yellow-100" role="status">
+          <span>{t('Veriler eskimiş olabilir.')}</span>
+          <button className="button-secondary" disabled={busy} onClick={() => void handleScan()}>
+            {t('Yeniden Tara')}
+          </button>
         </div>
       )}
       {notice && (
@@ -634,44 +645,23 @@ export default function DiskStorageAnalyzerView({
 
       {result ? (
         <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
+          <div className="mb-4 flex flex-wrap items-center gap-3 text-xs text-muted">
             <span>
-              {result.fileCount.toLocaleString('tr-TR')} dosya · {result.folderCount.toLocaleString('tr-TR')} klasör ·{' '}
+              {result.fileCount.toLocaleString(getIntlLocale())} {t('dosya')} · {result.folderCount.toLocaleString(getIntlLocale())} {t('klasör')} ·{' '}
               {formatBytes(displayedTotalBytes, settings.displaySizeUnit)}{' '}
-              {settings.displaySizeBasis === 'allocated' ? 'ayrılmış alan' : 'mantıksal boyut'} ·{' '}
+              {settings.displaySizeBasis === 'allocated' ? t('ayrılmış alan') : t('mantıksal boyut')} ·{' '}
               {settings.displaySizeBasis === 'allocated'
-                ? formatBytes(result.totalBytes, settings.displaySizeUnit) + ' mantıksal'
-                : formatBytes(result.allocatedTotalBytes, settings.displaySizeUnit) + ' ayrılmış'}
+                ? formatBytes(result.totalBytes, settings.displaySizeUnit) + ` ${t('mantıksal')}`
+                : formatBytes(result.allocatedTotalBytes, settings.displaySizeUnit) + ` ${t('ayrılmış')}`}
             </span>
-            <span>{result.skippedCount.toLocaleString('tr-TR')} öğe okunamadı</span>
           </div>
           {result.truncated && (
             <p className="mb-4 text-xs text-yellow-200">
-              Tarama, ayarlardaki maksimum klasör derinliğinde durduruldu; bazı boyutlar eksik olabilir.
+              {t('Tarama, ayarlardaki maksimum klasör derinliğinde durduruldu; bazı boyutlar eksik olabilir.')}
             </p>
           )}
-          {result.skippedItems && result.skippedItems.length > 0 && (
-            <details className="mb-5 rounded-2xl border border-white/10 bg-panel px-5 py-4">
-              <summary className="cursor-pointer text-sm font-medium text-ink">
-                Okunamayan öğelerin ayrıntıları ({result.skippedItems.length.toLocaleString('tr-TR')})
-              </summary>
-              <p className="mt-2 text-xs text-muted">
-                Bu öğeler tarama dışında bırakıldı. Dosya veya klasörler silinmedi.
-              </p>
-              <div className="mt-3 max-h-64 overflow-auto rounded-lg border border-white/5">
-                {result.skippedItems.map((item, index) => (
-                  <div
-                    key={`${item.path}-${index}`}
-                    className="grid gap-1 border-b border-white/5 px-3 py-2 last:border-0"
-                  >
-                    <span className="break-all text-xs text-ink">{item.path}</span>
-                    <span className="text-xs text-muted">
-                      {item.code ? `${item.code} · ` : ''}{item.message}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </details>
+          {showApplicationsLoading && (
+            <LoadingStatus label={t('Yüklü uygulamalar okunuyor…')} />
           )}
           <section className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             {registryGroups.map((group) => {
@@ -685,33 +675,29 @@ export default function DiskStorageAnalyzerView({
                       : group.key === 'application'
                         ? applicationsByCategory['desktop-application']
                         : []
-              const fileSummary = fileSummaries?.[group.category]
               const categoryTotals = categoryBytesForDisplay ?? result.categoryBytes
               const fileBytes =
                 group.key === 'media'
-                  ? categoryTotals.media + (fileSummary?.largeFileBytes ?? 0)
+                  ? categoryTotals.media
                   : group.key === 'mod-tool'
                     ? categoryTotals.modTool
                     : categoryTotals[group.key]
-              const matchingModFolders = group.key === 'mod-tool' ? modFolders : []
               const labels = [
-                ...matchingModFolders.map(
-                  (folder) =>
-                    `${folder.path} · ${formatBytes(folder.sizeBytes, settings.displaySizeUnit)} · ${
-                      folder.confidence === 'high' ? 'Doğrulanmış mod kurulum yolu' : 'Olası mod klasörü'
-                    }`
-                ),
-                ...apps.slice(0, 3).map((app) =>
-                  app.installationState === 'orphaned'
-                    ? `${app.name} · klasör kalıntısı`
-                    : app.source === 'registry'
-                      ? app.name
-                      : `${app.name} · ${getApplicationSourceLabel(app.source)}`
-                ),
-                ...(fileSummary?.topFiles ?? [])
-                  .filter((file) => group.key !== 'game' || !/\.(?:wad|pak)$/i.test(file.name))
-                  .slice(0, Math.max(0, 4 - apps.slice(0, 3).length))
-                  .map((file) => file.name)
+                ...(group.key === 'media'
+                  ? (result.largeFiles ?? []).slice(0, 4).map(
+                      (file) => {
+                        const size =
+                          settings.displaySizeBasis === 'allocated'
+                            ? file.allocatedSizeBytes ?? file.sizeBytes
+                            : file.sizeBytes
+                        return `${file.name} · ${formatBytes(size, settings.displaySizeUnit)}`
+                      }
+                    )
+                  : apps.slice(0, 4).map((app) =>
+                      app.source === 'registry'
+                        ? app.name
+                        : `${app.name} · ${getApplicationSourceLabel(app.source)}`
+                    ))
               ].slice(0, 4)
               return (
                 <article
@@ -729,13 +715,13 @@ export default function DiskStorageAnalyzerView({
                   }}
                 >
                   <div className="mb-3 flex items-start justify-between gap-2">
-                    <h2 className="text-sm font-semibold leading-5">{group.label}</h2>
+                    <h2 className="text-sm font-semibold leading-5">{t(group.label)}</h2>
                     <span className="shrink-0 text-xs font-semibold" style={{ color: group.color }}>
                       {formatBytes(fileBytes, settings.displaySizeUnit)}
                     </span>
                   </div>
                   <p className="mb-2 text-[11px] text-muted">
-                    {categoryItemCounts[group.key].toLocaleString('tr-TR')} öğe listeleniyor
+                    {t('{count} öğe listeleniyor', { count: categoryItemCounts[group.key].toLocaleString(getIntlLocale()) })}
                   </p>
                   {labels.length > 0 ? (
                     <ul className="space-y-1.5">
@@ -746,7 +732,7 @@ export default function DiskStorageAnalyzerView({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-xs text-muted">Bu kategoride öğe bulunamadı.</p>
+                    <p className="text-xs text-muted">{t('Bu kategoride öğe bulunamadı.')}</p>
                   )}
                 </article>
               )
@@ -755,15 +741,15 @@ export default function DiskStorageAnalyzerView({
           <section className="mb-5 rounded-2xl border border-white/10 bg-panel p-5">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
               <div>
-                <h2 className="text-lg font-semibold">Disk alanı dağılımı</h2>
+                <h2 className="text-lg font-semibold">{t('Disk alanı dağılımı')}</h2>
                 <p className="mt-1 text-xs text-muted">
-                  Sınıflandırma, taranan dosyaların uzantı ve yol bilgilerine göre tahminidir.
+                  {t('Sınıflandırma, kurulu uygulama kayıtları ve dosya yollarına göre yapılır.')}
                 </p>
               </div>
               <span className="text-sm text-muted">
                 {result.driveTotalBytes !== null
-                  ? `${formatBytes(result.driveFreeBytes ?? 0, settings.displaySizeUnit)} boş / ${formatBytes(result.driveTotalBytes, settings.displaySizeUnit)}`
-                  : `${formatBytes(result.totalBytes, settings.displaySizeUnit)} taranan`}
+                  ? t('{free} boş / {total}', { free: formatBytes(result.driveFreeBytes ?? 0, settings.displaySizeUnit), total: formatBytes(result.driveTotalBytes, settings.displaySizeUnit) })
+                  : t('{size} taranan', { size: formatBytes(result.totalBytes, settings.displaySizeUnit) })}
               </span>
             </div>
             <div
@@ -798,18 +784,17 @@ export default function DiskStorageAnalyzerView({
             </div>
             <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted">
               <span>
-                Microsoft: {formatBytes((categoryBytesForDisplay ?? result.categoryBytes).microsoft, settings.displaySizeUnit)}
+                {t('Microsoft')}: {formatBytes((categoryBytesForDisplay ?? result.categoryBytes).microsoft, settings.displaySizeUnit)}
               </span>
               <span>
-                Oyun modları / üçüncü parti araçlar: {formatBytes((categoryBytesForDisplay ?? result.categoryBytes).modTool, settings.displaySizeUnit)}
+                {t('Oyun modları / üçüncü parti araçlar')}: {formatBytes((categoryBytesForDisplay ?? result.categoryBytes).modTool, settings.displaySizeUnit)}
               </span>
             </div>
           </section>
           <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <SummaryCard label="Ne kadar yer kaplıyor" value={formatBytes(displayedTotalBytes, settings.displaySizeUnit)} />
-            <SummaryCard label="Dosya" value={result.fileCount.toLocaleString('tr-TR')} />
-            <SummaryCard label="Klasör" value={result.folderCount.toLocaleString('tr-TR')} />
-            <SummaryCard label="Okunamayan öğe" value={result.skippedCount.toLocaleString('tr-TR')} />
+            <SummaryCard label={t('Ne kadar yer kaplıyor')} value={formatBytes(displayedTotalBytes, settings.displaySizeUnit)} />
+            <SummaryCard label={t('Dosya')} value={result.fileCount.toLocaleString(getIntlLocale())} />
+            <SummaryCard label={t('Klasör')} value={result.folderCount.toLocaleString(getIntlLocale())} />
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-white/10 bg-panel">
@@ -822,7 +807,7 @@ export default function DiskStorageAnalyzerView({
                       setAncestors(ancestors.slice(0, -1))
                     }}
                   >
-                    ← Üst klasör
+                    {t('← Üst klasör')}
                   </button>
                 )}
                 <button
@@ -849,52 +834,412 @@ export default function DiskStorageAnalyzerView({
                 ))}
               </div>
               <span className="shrink-0 text-xs text-muted">
-                {sortedChildren.length} öğe · {formatBytes(childrenTotalBytes, settings.displaySizeUnit)} · {settings.displaySizeBasis === 'allocated' ? 'ayrılmış alan' : 'mantıksal boyut'}
+                {t('{count} öğe', { count: children.length })} · {formatBytes(childrenTotalBytes, settings.displaySizeUnit)} · {settings.displaySizeBasis === 'allocated' ? t('ayrılmış alan') : t('mantıksal boyut')}
               </span>
             </div>
-            {sortedChildren.length === 0 ? (
-              <p className="px-5 py-10 text-center text-sm text-muted">Bu konumda öğe bulunamadı.</p>
+            {children.length === 0 ? (
+              <p className="px-5 py-10 text-center text-sm text-muted">{t('Bu konumda öğe bulunamadı.')}</p>
             ) : (
               <>
                 <Treemap
-                  nodes={sortedChildren}
+                  nodes={children}
+                  scanId={scanId}
                   totalBytes={childrenTotalBytes}
                   sizeBasis={settings.displaySizeBasis}
                   sizeUnit={settings.displaySizeUnit}
                   minimumBoxPercent={settings.treemapMinBoxPercent}
-                  maxDepth={treemapDepth}
-                  onDepthChange={setTreemapDepth}
+                  depthPreference={settings.treemapDepth}
+                  onDepthChange={(treemapDepth) =>
+                    onSettingsChange({ ...settings, treemapDepth })
+                  }
                   onDrillDown={handleTreemapDrillDown}
+                  onContextMenu={(node) => {
+                    if (scanId) {
+                      void handleNativeContextMenu(
+                        { kind: 'scan-item', path: node.path, scanId },
+                        node.path,
+                        node.sizeBytes
+                      )
+                    }
+                  }}
                 />
               </>
             )}
           </div>
-          {result.skippedCount > 0 && (
-            <p className="mt-3 text-xs text-muted">
-              Erişim izni olmayan, tarama sırasında değişen veya bağlantı olan {result.skippedCount}{' '}
-              öğe atlandı.
-            </p>
-          )}
+          {settings.showAdvancedDetails &&
+            ((result.unknownFolders?.length ?? 0) > 0 || result.skippedCount > 0) && (
+              <section className="mt-5 space-y-3">
+                {(result.unknownFolders?.length ?? 0) > 0 && (
+                  <details className="rounded-2xl border border-white/10 bg-panel px-5 py-4">
+                    <summary className="cursor-pointer text-sm font-semibold text-ink">
+                      {t('Tanınmayan büyük klasörler')}
+                    </summary>
+                    <p className="mt-2 text-xs text-muted">
+                      {t('Kurulu uygulama kaydıyla eşleşmeyen, 1 GB üzerindeki klasörler.')}
+                    </p>
+                    <ul className="mt-3 space-y-2">
+                      {result.unknownFolders?.map((folder) => (
+                        <li
+                          key={folder.path}
+                          className="flex flex-wrap justify-between gap-2 text-xs"
+                          title={folder.path}
+                          onContextMenu={(event) => {
+                            if (!scanId) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void handleNativeContextMenu(
+                              { kind: 'scan-item', path: folder.path, scanId },
+                              folder.path,
+                              folder.sizeBytes
+                            )
+                          }}
+                        >
+                          <span className="break-all text-muted">{folder.path}</span>
+                          <span className="shrink-0 text-ink">
+                            {formatBytes(
+                              settings.displaySizeBasis === 'allocated'
+                                ? folder.allocatedSizeBytes ?? folder.sizeBytes
+                                : folder.sizeBytes,
+                              settings.displaySizeUnit
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {result.skippedCount > 0 && (
+                  <details className="rounded-2xl border border-white/10 bg-panel px-5 py-4">
+                    <summary className="cursor-pointer text-sm font-semibold text-ink">
+                      {t('Okunamayan öğelerin ayrıntıları ({count})', {
+                        count: result.skippedItems?.length.toLocaleString(getIntlLocale()) ?? '0'
+                      })}
+                      <span className="ml-2 text-xs font-normal text-muted">
+                        {t('{count} öğe okunamadı', {
+                          count: result.skippedCount.toLocaleString(getIntlLocale())
+                        })}
+                      </span>
+                    </summary>
+                    <p className="mt-2 text-xs text-muted">
+                      {t('Bu öğeler tarama dışında bırakıldı. Dosya veya klasörler silinmedi.')}
+                    </p>
+                    {result.skippedItems && result.skippedItems.length > 0 && (
+                      <div className="mt-3 max-h-64 overflow-auto rounded-lg border border-white/5">
+                        {result.skippedItems.map((item, index) => (
+                          <div
+                            key={`${item.path}-${index}`}
+                            className="grid gap-1 border-b border-white/5 px-3 py-2 last:border-0"
+                          >
+                            <span className="break-all text-xs text-ink">{item.path}</span>
+                            <span className="text-xs text-muted">
+                              {item.code ? `${item.code} · ` : ''}{item.message}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </details>
+                )}
+              </section>
+            )}
         </>
       ) : (
         <div className="rounded-2xl border border-dashed border-white/10 bg-panel/50 px-6 py-12 text-center">
-          <p className="text-lg font-medium">İnceleme hazır</p>
+          <p className="text-lg font-medium">{t('İnceleme hazır')}</p>
           <p className="mt-2 text-sm text-muted">
-            Sürücü veya klasör seçip taramayı başlatın. Dosyalar silinmez ya da değiştirilmez.
+            {t('Sürücü veya klasör seçip taramayı başlatın. Dosyalar silinmez ya da değiştirilmez.')}
           </p>
         </div>
       )}
-      {activeCategory && (
+      {activeCategory === 'media' && (
+        <LargeFilesModal
+          files={result?.largeFiles ?? []}
+          scanId={scanId}
+          sizeUnit={settings.displaySizeUnit}
+          sizeBasis={settings.displaySizeBasis}
+          sortOrder={settings.listSortOrder}
+          onSortOrderChange={(listSortOrder) =>
+            onSettingsChange({ ...settings, listSortOrder })
+          }
+          onClose={closeCategoryModal}
+          onContextMenu={(file) => {
+            if (scanId) {
+              void handleNativeContextMenu(
+                { kind: 'scan-item', path: file.path, scanId },
+                file.path,
+                file.sizeBytes
+              )
+            }
+          }}
+          onQuarantined={(file) =>
+            applyLocalRemoval(file.path, 'quarantined', file.sizeBytes)
+          }
+        />
+      )}
+      {activeCategory && activeCategory !== 'media' && (
         <CategoryDetailsModal
           group={registryGroups.find((group) => group.key === activeCategory) ?? registryGroups[0]}
           items={categoryDetails.items}
+          scanId={scanId}
           hasMoreStorageItems={categoryDetails.hasMoreStorageItems}
           sizeUnit={settings.displaySizeUnit}
+          sortOrder={settings.listSortOrder}
+          onSortOrderChange={(listSortOrder) =>
+            onSettingsChange({ ...settings, listSortOrder })
+          }
           onClose={closeCategoryModal}
-          onItemRemoved={(status) => void refreshAfterCategoryRemoval(status)}
+          onContextMenu={(item) => {
+            if (item.application) {
+              void handleNativeContextMenu(
+                { kind: 'application', appId: item.application.id },
+                item.path ?? item.application.installLocation,
+                item.sizeBytes
+              )
+            } else if (item.path && scanId) {
+              void handleNativeContextMenu(
+                { kind: 'scan-item', path: item.path, scanId },
+                item.path,
+                item.sizeBytes
+              )
+            }
+          }}
+          onItemRemoved={(item, status) =>
+            item.path && applyLocalRemoval(item.path, status, item.sizeBytes)
+          }
         />
       )}
     </section>
+  )
+}
+
+interface LargeFilesRowData {
+  files: LargeFileItem[]
+  sizeUnit: AppSettings['displaySizeUnit']
+  sizeBasis: AppSettings['displaySizeBasis']
+  pendingPath: string | null
+  onOpen: (file: LargeFileItem) => void
+  onQuarantine: (file: LargeFileItem) => void
+  onContextMenu: (file: LargeFileItem) => void
+}
+
+const LARGE_FILE_ROW_HEIGHT = 112
+
+function LargeFilesRow({
+  index,
+  style,
+  data
+}: ListChildComponentProps<LargeFilesRowData>) {
+  const file = data.files[index]
+  if (!file) return null
+  const pending = data.pendingPath === file.path
+  const size =
+    data.sizeBasis === 'allocated'
+      ? file.allocatedSizeBytes ?? file.sizeBytes
+      : file.sizeBytes
+  const modifiedAt =
+    file.modifiedAt > 0
+      ? new Date(file.modifiedAt).toLocaleString(getIntlLocale())
+      : '—'
+
+  return (
+    <div
+      style={{ ...style, padding: '7px 8px' }}
+      className="border-b border-white/5"
+      role="listitem"
+      onContextMenu={(event) => {
+        event.preventDefault()
+        data.onContextMenu(file)
+      }}
+    >
+      <div className="flex h-full flex-col justify-center gap-1.5 rounded-lg px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium" title={file.name}>{file.name}</p>
+          <p className="truncate text-xs text-muted" title={file.folderPath}>
+            {t('Konum')}: {file.folderPath}
+          </p>
+          <p className="text-xs text-muted">
+            {formatBytes(size, data.sizeUnit)} · {t('Son değiştirilme')}: {modifiedAt}
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <button
+            className="button-secondary px-3 text-xs"
+            disabled={data.pendingPath !== null || !window.diskStorageAnalyzer?.openInExplorer}
+            onClick={() => data.onOpen(file)}
+          >
+            {pending ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+          </button>
+          <button
+            className="button-danger px-3 text-xs"
+            disabled={data.pendingPath !== null || !window.diskStorageAnalyzer?.quarantineLargeFile}
+            onClick={() => data.onQuarantine(file)}
+          >
+            {pending ? t('İşleniyor…') : t('Karantinaya Al')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function LargeFilesModal({
+  files,
+  scanId,
+  sizeUnit,
+  sizeBasis,
+  sortOrder,
+  onSortOrderChange,
+  onClose,
+  onQuarantined,
+  onContextMenu
+}: {
+  files: LargeFileItem[]
+  scanId: string | null
+  sizeUnit: AppSettings['displaySizeUnit']
+  sizeBasis: AppSettings['displaySizeBasis']
+  sortOrder: ListSortOrder
+  onSortOrderChange: (value: ListSortOrder) => void
+  onClose: () => void
+  onQuarantined: (file: LargeFileItem) => void
+  onContextMenu: (file: LargeFileItem) => void
+}) {
+  const [pendingPath, setPendingPath] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+
+  async function handleOpen(file: LargeFileItem) {
+    setPendingPath(file.path)
+    setError('')
+    try {
+      const api = window.diskStorageAnalyzer
+      if (!api?.openInExplorer) throw new Error('Dosya Gezgini bağlantısı kullanılamıyor.')
+      if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      await api.openInExplorer({ kind: 'scan-item', path: file.path, scanId })
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    } finally {
+      setPendingPath(null)
+    }
+  }
+
+  async function handleQuarantine(file: LargeFileItem) {
+    const activityId = createActivityId('large-file-quarantine')
+    startActivity(activityId, t('Karantinaya alınıyor…'))
+    setPendingPath(file.path)
+    setError('')
+    try {
+      if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      const response = await window.diskStorageAnalyzer?.quarantineLargeFile({
+        kind: 'scan-item',
+        path: file.path,
+        scanId
+      })
+      if (!response) throw new Error('Karantina bağlantısı kullanılamıyor.')
+      if (response.status === 'cancelled') return
+      announceQuarantineChanged()
+      onQuarantined(file)
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+      announceToast(t('Hata: {error}', { error: getErrorMessage(cause) }), 'error')
+    } finally {
+      endActivity(activityId)
+      setPendingPath(null)
+    }
+  }
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
+  const visibleFiles = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('tr')
+    return sortListItems(
+      files.map((file) => ({
+        file,
+        name: file.name,
+        sizeBytes:
+          sizeBasis === 'allocated'
+            ? file.allocatedSizeBytes ?? file.sizeBytes
+            : file.sizeBytes
+      })),
+      sortOrder
+    )
+      .map(({ file }) => file)
+      .filter((file) => !query || file.name.toLocaleLowerCase('tr').includes(query))
+  }, [files, search, sizeBasis, sortOrder])
+  const listData: LargeFilesRowData = {
+    files: visibleFiles,
+    sizeUnit,
+    sizeBasis,
+    pendingPath,
+    onOpen: (file) => void handleOpen(file),
+    onQuarantine: (file) => void handleQuarantine(file),
+    onContextMenu
+  }
+  const listHeight = Math.min(520, visibleFiles.length * LARGE_FILE_ROW_HEIGHT)
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Büyük dosyalar ve medya')}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="category-details-modal flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10">
+        <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold">{t('Büyük dosyalar ve medya')}</h2>
+            <p className="mt-1 text-xs text-muted">
+              {t('{count} öğe · boyuta göre sıralandı', { count: visibleFiles.length.toLocaleString(getIntlLocale()) })}
+            </p>
+          </div>
+          <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+        <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
+          <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
+          {files.length > 100 && (
+            <input
+              className="min-h-9 min-w-48 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
+              type="search"
+              placeholder={t('Öğe ara')}
+              aria-label={t('Listede ara')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          )}
+        </div>
+        {error && (
+          <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
+            <ReportableError message={error} />
+          </p>
+        )}
+        {visibleFiles.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-muted">{t('Bu kategoride listelenecek öğe yok.')}</p>
+        ) : (
+          <div className="category-details-list flex-1 overflow-hidden p-3" role="list" aria-label={t('Büyük dosyalar ve medya')}>
+            <FixedSizeList
+              height={listHeight}
+              width="100%"
+              itemCount={visibleFiles.length}
+              itemSize={LARGE_FILE_ROW_HEIGHT}
+              itemData={listData}
+              overscanCount={3}
+            >
+              {LargeFilesRow}
+            </FixedSizeList>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -907,29 +1252,42 @@ const CATEGORY_ICON_IDLE_DELAY_MS = 100
 const CategoryDetailsModal = memo(function CategoryDetailsModal({
   group,
   items,
+  scanId,
   hasMoreStorageItems,
   sizeUnit,
+  sortOrder,
+  onSortOrderChange,
   onClose,
+  onContextMenu,
   onItemRemoved
 }: {
   group: (typeof registryGroups)[number]
   items: CategoryDetailsItem[]
+  scanId: string | null
   hasMoreStorageItems: boolean
   sizeUnit: AppSettings['displaySizeUnit']
+  sortOrder: ListSortOrder
+  onSortOrderChange: (value: ListSortOrder) => void
   onClose: () => void
-  onItemRemoved: (status: 'quarantined' | 'deleted') => void
+  onContextMenu: (item: CategoryDetailsItem) => void
+  onItemRemoved: (
+    item: CategoryDetailsItem,
+    status: 'quarantined' | 'deleted'
+  ) => void
 }) {
   const [firstVisibleRow, setFirstVisibleRow] = useState(0)
   const [iconMap, setIconMap] = useState<Record<string, string | null>>({})
   const [openingItemId, setOpeningItemId] = useState<string | null>(null)
   const [removingItemId, setRemovingItemId] = useState<string | null>(null)
   const [selectedDetailItem, setSelectedDetailItem] = useState<CategoryDetailsItem | null>(null)
+  const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const iconQueue = useRef<InstalledApplication[]>([])
   const requestedIcons = useRef(new Set<string>())
   const iconQueueRunning = useRef(false)
   const iconRequestTimer = useRef<number | null>(null)
   const mounted = useRef(false)
+  const listContainer = useRef<HTMLDivElement | null>(null)
 
   const startVisibleIconRequests = useCallback(async (visibleApplications: InstalledApplication[]) => {
     for (const application of visibleApplications) {
@@ -981,17 +1339,27 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
     }
   }, [onClose, selectedDetailItem])
 
-  const totalHeight = items.length * CATEGORY_DETAIL_ROW_HEIGHT
+  const visibleSortedItems = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('tr')
+    return sortListItems(items, sortOrder).filter(
+      (item) => !query || item.name.toLocaleLowerCase('tr').includes(query)
+    )
+  }, [items, search, sortOrder])
+  useEffect(() => {
+    setFirstVisibleRow(0)
+    if (listContainer.current) listContainer.current.scrollTop = 0
+  }, [items, search, sortOrder])
+  const totalHeight = visibleSortedItems.length * CATEGORY_DETAIL_ROW_HEIGHT
   const startIndex = Math.max(0, firstVisibleRow - CATEGORY_DETAIL_OVERSCAN)
   const endIndex = Math.min(
-    items.length,
+    visibleSortedItems.length,
     firstVisibleRow +
       Math.ceil(CATEGORY_DETAIL_VIEWPORT_HEIGHT / CATEGORY_DETAIL_ROW_HEIGHT) +
       CATEGORY_DETAIL_OVERSCAN
   )
   const visibleItems = useMemo(
-    () => items.slice(startIndex, endIndex),
-    [endIndex, items, startIndex]
+    () => visibleSortedItems.slice(startIndex, endIndex),
+    [endIndex, startIndex, visibleSortedItems]
   )
   const visibleApplications = useMemo(() => {
     const result: InstalledApplication[] = []
@@ -1027,7 +1395,8 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
       } else {
         const api = window.diskStorageAnalyzer
         if (!api?.openInExplorer) throw new Error('Dosya Gezgini bağlantısı kullanılamıyor.')
-        await api.openInExplorer(item.path)
+        if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+        await api.openInExplorer({ kind: 'scan-item', path: item.path, scanId })
       }
     } catch (cause) {
       setError(getErrorMessage(cause))
@@ -1038,17 +1407,27 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
 
   async function handleRemoveItem(item: CategoryDetailsItem) {
     if (!item.path) return
+    const activityId = createActivityId('category-item-remove')
+    startActivity(activityId, t('Öğe kaldırılıyor…'))
     setRemovingItemId(item.id)
     setError('')
     try {
-      const result = await window.diskStorageAnalyzer?.removeCategoryItem(item.path)
+      const target = item.application
+        ? { kind: 'application' as const, appId: item.application.id }
+        : scanId
+          ? { kind: 'scan-item' as const, path: item.path, scanId }
+          : null
+      if (!target) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      const result = await window.diskStorageAnalyzer?.removeCategoryItem(target)
       if (!result) throw new Error('Öğe kaldırma özelliği kullanılamıyor.')
       if (result.status === 'cancelled') return
       if (result.status === 'quarantined') announceQuarantineChanged()
-      onItemRemoved(result.status)
+      onItemRemoved(item, result.status)
     } catch (cause) {
       setError(getErrorMessage(cause))
+      announceToast(t('Hata: {error}', { error: getErrorMessage(cause) }), 'error')
     } finally {
+      endActivity(activityId)
       setRemovingItemId(null)
     }
   }
@@ -1071,7 +1450,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
             void handleOpenItem(item)
           }}
         >
-          {openingItemId === item.id ? 'Açılıyor…' : 'Dosya Gezgininde Aç'}
+          {openingItemId === item.id ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
         </button>
         <button
           className="button-danger shrink-0 px-3 text-xs"
@@ -1081,7 +1460,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
             void handleRemoveItem(item)
           }}
         >
-          {removingItemId === item.id ? 'İşleniyor…' : 'Sil / Kaldır'}
+          {removingItemId === item.id ? t('İşleniyor…') : t('Sil / Kaldır')}
         </button>
       </div>
     )
@@ -1092,7 +1471,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`${group.label} kategorisi`}
+      aria-label={t('{category} kategorisi', { category: t(group.label) })}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -1102,32 +1481,46 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
           <div className="min-w-0">
             <h2 className="text-xl font-semibold">{group.label}</h2>
             <p className="mt-1 text-xs text-muted">
-              {items.length.toLocaleString('tr-TR')} öğe · boyuta göre sıralandı
+              {t('{count} öğe · boyuta göre sıralandı', { count: visibleSortedItems.length.toLocaleString(getIntlLocale()) })}
             </p>
             {hasMoreStorageItems && (
               <p className="mt-1 text-xs text-muted">
-                Diskteki en büyük 100 dosya/klasör gösteriliyor; yüklü uygulamalar tam listeleniyor.
+                {t('Diskteki en büyük 100 dosya/klasör gösteriliyor; yüklü uygulamalar tam listeleniyor.')}
               </p>
             )}
           </div>
-          <button className="button-secondary shrink-0 px-3" aria-label="Kapat" onClick={onClose}>
+          <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
             ×
           </button>
         </header>
+        <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
+          <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
+          {items.length > 100 && (
+            <input
+              className="min-h-9 min-w-48 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
+              type="search"
+              placeholder={t('Öğe ara')}
+              aria-label={t('Listede ara')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          )}
+        </div>
 
         {error && (
           <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
-            {error}
+            <ReportableError message={error} />
           </p>
         )}
 
-        {items.length === 0 ? (
-          <p className="px-5 py-12 text-center text-sm text-muted">Bu kategoride listelenecek öğe yok.</p>
+        {visibleSortedItems.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-muted">{t('Bu kategoride listelenecek öğe yok.')}</p>
         ) : (
           <div
+            ref={listContainer}
             className="category-details-list max-h-[65vh] flex-1 overflow-y-auto p-3"
             role="list"
-            aria-label={`${group.label} öğeleri`}
+            aria-label={t('{category} öğeleri', { category: t(group.label) })}
             style={{ height: Math.min(CATEGORY_DETAIL_VIEWPORT_HEIGHT, totalHeight) }}
             onScroll={(event) =>
               setFirstVisibleRow(
@@ -1140,9 +1533,9 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
                 const itemIndex = startIndex + index
                 const sizeText =
                   item.application && (item.sizeBytes === null || item.sizeBytes <= 0)
-                    ? item.application.sizeNote ?? 'Boyut bilinmiyor'
+                    ? item.application.sizeNote ?? t('Boyut bilinmiyor')
                     : item.sizeBytes === null
-                      ? 'Boyut bilinmiyor'
+                      ? t('Boyut bilinmiyor')
                       : formatBytes(item.sizeBytes, sizeUnit)
                 return (
                   <div
@@ -1150,10 +1543,15 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
                     className="category-detail-row absolute left-0 flex w-full items-center gap-3 rounded-xl border border-transparent pr-2"
                     role="listitem"
                     aria-posinset={itemIndex + 1}
-                    aria-setsize={items.length}
+                    aria-setsize={visibleSortedItems.length}
                     tabIndex={0}
-                    aria-label={`${item.name} ayrıntılarını aç`}
+                    aria-label={t('{name} ayrıntılarını aç', { name: item.name })}
                     onClick={() => setSelectedDetailItem(item)}
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      onContextMenu(item)
+                    }}
                     onKeyDown={(event) => {
                       if (event.target !== event.currentTarget) return
                       if (event.key === 'Enter' || event.key === ' ') {
@@ -1176,7 +1574,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
                     ) : (
                       <span
                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-canvas text-accent"
-                        aria-label={item.isDirectory ? 'Klasör ikonu' : 'Dosya ikonu'}
+                        aria-label={item.isDirectory ? t('Klasör ikonu') : t('Dosya ikonu')}
                       >
                         <svg
                           className="h-5 w-5"
@@ -1237,7 +1635,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
               </div>
               <button
                 className="button-secondary shrink-0 px-3"
-                aria-label="Ayrıntıları kapat"
+                aria-label={t('Ayrıntıları kapat')}
                 onClick={() => setSelectedDetailItem(null)}
               >
                 ×
@@ -1245,25 +1643,25 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
             </div>
             <dl className="mt-5 grid gap-3 sm:grid-cols-2">
               <div>
-                <dt className="text-xs text-muted">Boyut</dt>
+                <dt className="text-xs text-muted">{t('Boyut')}</dt>
                 <dd className="mt-1 text-sm">{formatBytes(selectedDetailItem.sizeBytes, sizeUnit)}</dd>
               </div>
               {selectedDetailItem.application && (
                 <>
                   <div>
-                    <dt className="text-xs text-muted">Yayıncı</dt>
+                    <dt className="text-xs text-muted">{t('Yayıncı')}</dt>
                     <dd className="mt-1 text-sm">
-                      {selectedDetailItem.application.publisher || 'Bilinmiyor'}
+                      {selectedDetailItem.application.publisher || t('Bilinmiyor')}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-muted">Sürüm</dt>
+                    <dt className="text-xs text-muted">{t('Sürüm')}</dt>
                     <dd className="mt-1 text-sm">
-                      {selectedDetailItem.application.version || 'Bilinmiyor'}
+                      {selectedDetailItem.application.version || t('Bilinmiyor')}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-muted">Kaynak</dt>
+                    <dt className="text-xs text-muted">{t('Kaynak')}</dt>
                     <dd className="mt-1 text-sm">
                       {getApplicationSourceLabel(selectedDetailItem.application.source)}
                     </dd>
@@ -1271,9 +1669,9 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
                 </>
               )}
               <div className="sm:col-span-2">
-                <dt className="text-xs text-muted">Konum</dt>
+                <dt className="text-xs text-muted">{t('Konum')}</dt>
                 <dd className="mt-1 break-all text-sm">
-                  {selectedDetailItem.path ?? 'Konum bilgisi yok'}
+                  {selectedDetailItem.path ?? t('Konum bilgisi yok')}
                 </dd>
               </div>
             </dl>
@@ -1322,13 +1720,13 @@ function getCategoryColor(category: DiskStorageNode['category']): string {
 
 function getCategoryLabelForNode(category: DiskStorageNode['category']): string {
   const labels: Record<DiskStorageNode['category'], string> = {
-    game: 'Oyun',
-    application: 'Uygulama',
+    game: t('Oyun'),
+    application: t('Uygulama'),
     microsoft: 'Microsoft',
-    'mod-tool': 'Mod / Araç',
-    document: 'Belge',
-    media: 'Büyük dosya / Medya',
-    other: 'Diğer'
+    'mod-tool': t('Mod / Araç'),
+    document: t('Belge'),
+    media: t('Büyük dosya / Medya'),
+    other: t('Diğer')
   }
   return labels[category]
 }
@@ -1403,22 +1801,26 @@ function getTreemapSize(
 
 const Treemap = memo(function Treemap({
   nodes,
+  scanId,
   totalBytes,
   sizeBasis,
   sizeUnit,
   minimumBoxPercent,
-  maxDepth,
+  depthPreference,
   onDepthChange,
-  onDrillDown
+  onDrillDown,
+  onContextMenu
 }: {
   nodes: DiskStorageNode[]
+  scanId: string | null
   totalBytes: number
   sizeBasis: AppSettings['displaySizeBasis']
   sizeUnit: AppSettings['displaySizeUnit']
   minimumBoxPercent: number
-  maxDepth: number
-  onDepthChange: (depth: number) => void
+  depthPreference: AppSettings['treemapDepth']
+  onDepthChange: (depth: AppSettings['treemapDepth']) => void
   onDrillDown: (node: DiskStorageNode) => void
+  onContextMenu: (node: DiskStorageNode) => void
 }) {
   const [selectedNode, setSelectedNode] = useState<DiskStorageNode | null>(null)
   const handleSelect = useCallback((node: DiskStorageNode) => setSelectedNode(node), [])
@@ -1430,28 +1832,47 @@ const Treemap = memo(function Treemap({
   return (
     <>
       <div className="relative">
-        <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-xl border border-white/10 bg-panel px-3 py-2">
-          <label htmlFor="treemap-depth" className="text-[11px] text-muted">İç içe seviye</label>
-          <select
-            id="treemap-depth"
-            className="min-h-7 rounded-md px-2 text-xs"
-            value={maxDepth}
-            onChange={(event) => onDepthChange(Number(event.target.value))}
-          >
-            {[1, 2, 3, 4].map((depth) => (
-              <option key={depth} value={depth}>{depth}</option>
-            ))}
-          </select>
+        <div className="absolute right-3 top-3 z-20 flex flex-col gap-1 rounded-xl border border-white/10 bg-panel px-3 py-2">
+          <div className="flex items-center gap-2">
+            <label htmlFor="treemap-depth" className="text-[11px] text-muted">{t('İç içe seviye')}</label>
+            <select
+              id="treemap-depth"
+              className="min-h-7 rounded-md px-2 text-xs"
+              value={depthPreference}
+              aria-describedby="treemap-depth-description"
+              onChange={(event) => {
+                const value = event.target.value
+                if (value === 'auto') {
+                  onDepthChange('auto')
+                  return
+                }
+                const selectedDepth = ([1, 2, 3, 4, 5, 6] as const).find(
+                  (depth) => String(depth) === value
+                )
+                if (selectedDepth) onDepthChange(selectedDepth)
+              }}
+            >
+              <option value="auto">{t('Otomatik')}</option>
+              {[1, 2, 3, 4, 5, 6].map((depth) => (
+                <option key={depth} value={depth}>{depth}</option>
+              ))}
+            </select>
+          </div>
+          <p id="treemap-depth-description" className="max-w-56 text-[10px] leading-tight text-muted">
+            {t('Otomatik derinlik açıklaması')}
+          </p>
         </div>
         <TreemapCanvas
           nodes={nodes}
+          scanId={scanId}
           totalBytes={totalBytes}
           sizeBasis={sizeBasis}
           sizeUnit={sizeUnit}
           minimumBoxPercent={minimumBoxPercent}
-          maxDepth={maxDepth}
+          depthPreference={depthPreference}
           onDrillDown={onDrillDown}
           onSelect={handleSelect}
+          onContextMenu={onContextMenu}
         />
       </div>
       <div className="min-h-[58px] border-t border-white/10 px-5 py-3 text-xs text-muted">
@@ -1462,17 +1883,17 @@ const Treemap = memo(function Treemap({
             <span>{getCategoryLabelForNode(selectedNode.category)}</span>
             <span>
               {totalBytes > 0
-                ? `${((getTreemapSize(selectedNode, sizeBasis) / totalBytes) * 100).toFixed(2)}% of scan`
+                ? `${((getTreemapSize(selectedNode, sizeBasis) / totalBytes) * 100).toFixed(2)}% ${t('of scan')}`
                 : '—'}
             </span>
             <span>
-              {selectedNode.fileCount.toLocaleString('tr-TR')} dosya ·{' '}
-              {selectedNode.folderCount.toLocaleString('tr-TR')} alt klasör
+              {selectedNode.fileCount.toLocaleString(getIntlLocale())} {t('dosya')} ·{' '}
+              {selectedNode.folderCount.toLocaleString(getIntlLocale())} {t('alt klasör')}
             </span>
             <span className="break-all">{selectedNode.path}</span>
           </div>
         ) : (
-          'Kutuların üzerine gelin veya seçin; boyut, kategori ve tam yol burada görünür.'
+          t('Kutuların üzerine gelin veya seçin; boyut, kategori ve tam yol burada görünür.')
         )}
       </div>
     </>
@@ -1481,22 +1902,26 @@ const Treemap = memo(function Treemap({
 
 const TreemapCanvas = memo(function TreemapCanvas({
   nodes,
+  scanId,
   totalBytes,
   sizeBasis,
   sizeUnit,
   minimumBoxPercent,
-  maxDepth,
+  depthPreference,
   onDrillDown,
-  onSelect
+  onSelect,
+  onContextMenu
 }: {
   nodes: DiskStorageNode[]
+  scanId: string | null
   totalBytes: number
   sizeBasis: AppSettings['displaySizeBasis']
   sizeUnit: AppSettings['displaySizeUnit']
   minimumBoxPercent: number
-  maxDepth: number
+  depthPreference: AppSettings['treemapDepth']
   onDrillDown: (node: DiskStorageNode) => void
   onSelect: (node: DiskStorageNode) => void
+  onContextMenu: (node: DiskStorageNode) => void
 }) {
   const budget = { remaining: 500 }
   const containerRef = useRef<HTMLDivElement>(null)
@@ -1522,8 +1947,10 @@ const TreemapCanvas = memo(function TreemapCanvas({
     <div ref={containerRef} className="treemap relative h-[520px] overflow-hidden bg-canvas/50 p-1">
       <TreemapLayer
         nodes={nodes}
+        scanId={scanId}
         depth={1}
-        maxDepth={maxDepth}
+        countedDepth={1}
+        depthPreference={depthPreference}
         totalBytes={totalBytes}
         sizeBasis={sizeBasis}
         sizeUnit={sizeUnit}
@@ -1535,15 +1962,61 @@ const TreemapCanvas = memo(function TreemapCanvas({
         budget={budget}
         onDrillDown={onDrillDown}
         onSelect={onSelect}
+        onContextMenu={onContextMenu}
       />
     </div>
   )
 })
 
+function getLargestTreemapNodes(
+  nodes: DiskStorageNode[],
+  limit: number,
+  sizeBasis: AppSettings['displaySizeBasis']
+): DiskStorageNode[] {
+  const heap: Array<{ node: DiskStorageNode; size: number }> = []
+  for (const node of nodes) {
+    const size = getTreemapSize(node, sizeBasis)
+    if (size <= 0) continue
+    if (heap.length < limit) {
+      heap.push({ node, size })
+      let index = heap.length - 1
+      while (index > 0) {
+        const parentIndex = Math.floor((index - 1) / 2)
+        if (heap[parentIndex].size <= heap[index].size) break
+        const current = heap[index]
+        heap[index] = heap[parentIndex]
+        heap[parentIndex] = current
+        index = parentIndex
+      }
+      continue
+    }
+    if (size <= heap[0].size) continue
+    heap[0] = { node, size }
+    let index = 0
+    while (true) {
+      const left = index * 2 + 1
+      const right = left + 1
+      let smallest = index
+      if (left < heap.length && heap[left].size < heap[smallest].size) smallest = left
+      if (right < heap.length && heap[right].size < heap[smallest].size) smallest = right
+      if (smallest === index) break
+      const current = heap[index]
+      heap[index] = heap[smallest]
+      heap[smallest] = current
+      index = smallest
+    }
+  }
+  return heap
+    .sort((left, right) => right.size - left.size)
+    .map(({ node }) => node)
+}
+
 function TreemapLayer({
   nodes,
+  scanId,
   depth,
-  maxDepth,
+  countedDepth,
+  depthPreference,
   totalBytes,
   sizeBasis,
   sizeUnit,
@@ -1554,11 +2027,14 @@ function TreemapLayer({
   canvasHeight,
   budget,
   onDrillDown,
-  onSelect
+  onSelect,
+  onContextMenu
 }: {
   nodes: DiskStorageNode[]
+  scanId: string | null
   depth: number
-  maxDepth: number
+  countedDepth: number
+  depthPreference: AppSettings['treemapDepth']
   totalBytes: number
   sizeBasis: AppSettings['displaySizeBasis']
   sizeUnit: AppSettings['displaySizeUnit']
@@ -1570,12 +2046,10 @@ function TreemapLayer({
   budget: { remaining: number }
   onDrillDown: (node: DiskStorageNode) => void
   onSelect: (node: DiskStorageNode) => void
+  onContextMenu: (node: DiskStorageNode) => void
 }) {
   const rects = useMemo(() => {
-    const candidates = nodes
-      .filter((node) => getTreemapSize(node, sizeBasis) > 0)
-      .sort((left, right) => getTreemapSize(right, sizeBasis) - getTreemapSize(left, sizeBasis))
-      .slice(0, 100)
+    const candidates = getLargestTreemapNodes(nodes, 100, sizeBasis)
     if (candidates.length === 0) return []
 
     const total = candidates.reduce((sum, node) => sum + getTreemapSize(node, sizeBasis), 0)
@@ -1651,11 +2125,17 @@ function TreemapLayer({
         budget.remaining -= 1
         const node = rect.node
         const isDirectory = node.type === 'directory'
+        const depthDecision = computeVisibleDepth(node, {
+          preference: depthPreference,
+          depth: countedDepth,
+          visualDepth: depth,
+          sizeBasis
+        })
         const effectiveWidth = scaleWidth * rect.width / 100
         const effectiveHeight = scaleHeight * rect.height / 100
         const canNest =
           isDirectory &&
-          depth < maxDepth &&
+          depthDecision.canDescend &&
           rect.contentWidth >= 110 &&
           rect.contentHeight >= 80 &&
           node.children.length > 0 &&
@@ -1672,6 +2152,12 @@ function TreemapLayer({
               '--treemap-color': rect.color
             } as CSSProperties & { '--treemap-color': string }}
             onMouseEnter={() => onSelect(node)}
+            onContextMenu={(event) => {
+              if (!scanId) return
+              event.preventDefault()
+              event.stopPropagation()
+              onContextMenu(node)
+            }}
           >
             {rect.showLabel && (
               <button
@@ -1697,8 +2183,10 @@ function TreemapLayer({
               >
                 <TreemapLayer
                   nodes={node.children}
+                  scanId={scanId}
                   depth={depth + 1}
-                  maxDepth={maxDepth}
+                  countedDepth={depthDecision.nextDepth}
+                  depthPreference={depthPreference}
                   totalBytes={totalBytes}
                   sizeBasis={sizeBasis}
                   sizeUnit={sizeUnit}
@@ -1716,6 +2204,7 @@ function TreemapLayer({
                   budget={budget}
                   onDrillDown={onDrillDown}
                   onSelect={onSelect}
+                  onContextMenu={onContextMenu}
                 />
               </div>
             )}
@@ -1728,13 +2217,13 @@ function TreemapLayer({
 
 function CategoryBadge({ category }: { category: DiskStorageNode['category'] }) {
   const labels: Record<DiskStorageNode['category'], string> = {
-    game: 'Oyun',
-    application: 'Uygulama',
+    game: t('Oyun'),
+    application: t('Uygulama'),
     microsoft: 'Microsoft',
-    'mod-tool': 'Mod / Araç',
-    document: 'Belge',
-    media: 'Medya',
-    other: 'Diğer'
+    'mod-tool': t('Mod / Araç'),
+    document: t('Belge'),
+    media: t('Medya'),
+    other: t('Diğer')
   }
   return (
     <span className="shrink-0 rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-muted">
@@ -1790,6 +2279,7 @@ const ScanProgressCard = memo(function ScanProgressCard({
     }
 
     setProgress({
+      stage: 'scanning',
       scannedEntries: 0,
       scannedFiles: 0,
       scannedBytes: 0,
@@ -1812,6 +2302,14 @@ const ScanProgressCard = memo(function ScanProgressCard({
     progress.estimatedTotalBytes && bytesPerSecond > 0
       ? Math.max(0, (progress.estimatedTotalBytes - progress.scannedBytes) / bytesPerSecond)
       : null
+  const stageLabel =
+    progress.stage === 'classifying'
+      ? t('Dosyalar sınıflandırılıyor')
+      : progress.stage === 'preparing'
+        ? t('Tarama sonuçları hazırlanıyor')
+        : progress.stage === 'done'
+          ? t('Tarama tamamlandı')
+          : t('Disk inceleniyor')
 
   return (
     <section
@@ -1823,15 +2321,15 @@ const ScanProgressCard = memo(function ScanProgressCard({
           <span className="scan-status-dot is-active" aria-hidden="true" />
           <div>
             <h2 className="text-sm font-semibold">
-              {paused ? 'Tarama duraklatıldı' : 'Disk inceleniyor'}
+              {paused && progress.stage === 'scanning' ? t('Tarama duraklatıldı') : stageLabel}
             </h2>
             <p className="mt-1 text-xs text-muted">
-              {percent === null ? 'Yaklaşık ilerleme hesaplanıyor' : `Yaklaşık tamamlanma: ${percent}%`}
+              {percent === null ? t('Yaklaşık ilerleme hesaplanıyor') : t('Yaklaşık tamamlanma: {percent}%', { percent })}
             </p>
           </div>
         </div>
         <span className="rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-          {percent === null ? 'CANLI' : `${percent}%`}
+          {percent === null ? t('CANLI') : `${percent}%`}
         </span>
       </div>
       <div className="scan-controls mb-4 flex flex-wrap items-center gap-3">
@@ -1839,20 +2337,20 @@ const ScanProgressCard = memo(function ScanProgressCard({
           className="button-secondary"
           onClick={() => void (paused ? onResume() : onPause())}
         >
-          {paused ? 'Devam Et' : 'Duraklat'}
+          {paused ? t('Devam Et') : t('Duraklat')}
         </button>
         <span className="scan-controls-divider" aria-hidden="true" />
         <div className="flex items-center gap-2">
           <button className="button-secondary scan-cancel-button" onClick={() => void onCancel()}>
-            Taramayı İptal Et
+            {t('Taramayı İptal Et')}
           </button>
-          <span className="text-xs text-muted">İptal edilen tarama sonucu kaydedilmez.</span>
+          <span className="text-xs text-muted">{t('İptal edilen tarama sonucu kaydedilmez.')}</span>
         </div>
       </div>
       <div
         className="scan-progress-track is-indeterminate"
         role="progressbar"
-        aria-label="Disk tarama ilerlemesi"
+        aria-label={t('Disk tarama ilerlemesi')}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent ?? undefined}
@@ -1860,12 +2358,12 @@ const ScanProgressCard = memo(function ScanProgressCard({
         <div className="scan-progress-fill" style={{ width: percent === null ? undefined : `${percent}%` }} />
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
-        <ProgressMetric label="Taranan öğe" value={progress.scannedEntries.toLocaleString('tr-TR')} />
-        <ProgressMetric label="Dosya" value={progress.scannedFiles.toLocaleString('tr-TR')} />
-        <ProgressMetric label="Okunan boyut" value={formatBytes(progress.scannedBytes)} />
+        <ProgressMetric label={t('Taranan öğe')} value={progress.scannedEntries.toLocaleString(getIntlLocale())} />
+        <ProgressMetric label={t('Dosya')} value={progress.scannedFiles.toLocaleString(getIntlLocale())} />
+        <ProgressMetric label={t('Okunan boyut')} value={formatBytes(progress.scannedBytes)} />
         <ProgressMetric
-          label="Tahmini kalan"
-          value={remainingSeconds === null ? 'Hesaplanıyor…' : formatDuration(remainingSeconds)}
+          label={t('Tahmini kalan')}
+          value={remainingSeconds === null ? t('Hesaplanıyor…') : formatDuration(remainingSeconds)}
         />
       </div>
       <p

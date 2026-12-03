@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { lstat, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { dialog, shell, type BrowserWindow } from 'electron'
+import { app, dialog, shell, type BrowserWindow } from 'electron'
 import type {
   DeepCleanCandidate,
   DeepCleanResult,
@@ -12,6 +12,7 @@ import type {
   InstalledApplication,
   InstalledSoftwareCategory,
   LeftoverScanDepth,
+  LeftoverScanProgress,
   OrphanCandidate,
   OrphanCleanResult,
   OrphanScanResult
@@ -27,6 +28,13 @@ import {
   type RegistryApplicationRecord
 } from './uninstaller-registry'
 import { discoverInstalledStoreGames } from './game-discovery'
+import { matchLeftoverDirectory } from './uninstaller-leftover-matcher'
+import {
+  assertDiscansTestPath,
+  getDiscansTestRoot,
+  isWithinDiscansTestRoot,
+  recordDiscansTestEvent
+} from './discans-test-scope.ts'
 
 const execFileAsync = (file: string, args: string[], options: Parameters<typeof execFile>[2]) =>
   new Promise<void>((resolve, reject) => {
@@ -90,6 +98,16 @@ interface StoredScan {
   depth: LeftoverScanDepth
 }
 
+function logLeftoverCandidate(appId: string, candidate: DeepCleanCandidate): void {
+  if (app.isPackaged) return
+  console.debug('[Kalan dosya önerisi]', {
+    appId,
+    path: candidate.path,
+    confidence: candidate.confidence,
+    reason: candidate.reason
+  })
+}
+
 const installedApplications = new Map<string, StoredApplication>()
 const recentlyRemovedApplications = new Map<string, StoredApplication>()
 const deepCleanScans = new Map<string, StoredScan>()
@@ -97,6 +115,36 @@ interface StoredOrphanScan {
   candidates: Map<string, OrphanCandidate>
 }
 const orphanScans = new Map<string, StoredOrphanScan>()
+const LEFTOVER_SCAN_YIELD_INTERVAL = 2_000
+
+export interface LeftoverScanControl {
+  isCancelled?: () => boolean
+  onProgress?: (progress: LeftoverScanProgress) => void
+}
+
+class LeftoverScanCancelledError extends Error {
+  constructor() {
+    super('Kalıntı taraması iptal edildi.')
+    this.name = 'LeftoverScanCancelledError'
+  }
+}
+
+function throwIfLeftoverScanCancelled(control?: LeftoverScanControl): void {
+  if (control?.isCancelled?.()) throw new LeftoverScanCancelledError()
+}
+
+function reportLeftoverProgress(
+  control: LeftoverScanControl | undefined,
+  stage: LeftoverScanProgress['stage'],
+  scannedEntries: number,
+  currentPath: string
+): void {
+  control?.onProgress?.({ stage, scannedEntries, currentPath })
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
 
 function isWithinRoot(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate)
@@ -114,7 +162,10 @@ function normalizeName(value: string): string {
   return value.toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]/gu, '')
 }
 
-async function calculateDirectorySize(directoryPath: string): Promise<number | null> {
+async function calculateDirectorySize(
+  directoryPath: string,
+  control?: LeftoverScanControl
+): Promise<number | null> {
   try {
     const root = await realpath(directoryPath)
     const pending = [root]
@@ -122,11 +173,18 @@ async function calculateDirectorySize(directoryPath: string): Promise<number | n
     let totalBytes = 0
     let inspectedEntries = 0
     while (pending.length > 0 && inspectedEntries < 250_000) {
+      throwIfLeftoverScanCancelled(control)
       const current = pending.pop()
       if (!current) continue
       const entries = await readdir(current, { withFileTypes: true })
       for (const entry of entries) {
+        throwIfLeftoverScanCancelled(control)
         if (++inspectedEntries > 250_000) break
+        if (inspectedEntries % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+          reportLeftoverProgress(control, 'sizing', inspectedEntries, current)
+          await yieldToEventLoop()
+          throwIfLeftoverScanCancelled(control)
+        }
         if (entry.isSymbolicLink()) continue
         const candidate = path.join(current, entry.name)
         if (entry.isDirectory()) {
@@ -148,7 +206,8 @@ async function calculateDirectorySize(directoryPath: string): Promise<number | n
       }
     }
     return totalBytes > 0 ? totalBytes : null
-  } catch {
+  } catch (error) {
+    if (error instanceof LeftoverScanCancelledError) throw error
     return null
   }
 }
@@ -184,9 +243,10 @@ export async function listInstalledApplications(): Promise<{
   applications: InstalledApplication[]
   skippedCount: number
 }> {
+  const testRoot = getDiscansTestRoot()
   const [query, storeDiscovery] = await Promise.all([
     queryInstalledRegistryApplications(),
-    discoverInstalledStoreGames()
+    testRoot ? Promise.resolve({ games: [], skippedCount: 0 }) : discoverInstalledStoreGames()
   ])
   const previousIdsByPath = new Map(
     [...installedApplications.values()].map((application) => [
@@ -327,8 +387,15 @@ export async function openApplicationInstallLocation(appId: unknown): Promise<vo
     )
   }
   if (!installInfo.isDirectory()) throw new Error('Kayıtlı yükleme yolu bir klasör değil.')
-  const failure = await shell.openPath(await realpath(application.installLocation))
-  if (failure) throw new Error(`Yükleme klasörü açılamadı: ${failure}`)
+  shell.showItemInFolder(await realpath(application.installLocation))
+}
+
+export function getKnownInstalledApplication(appId: unknown): InstalledApplication | null {
+  if (typeof appId !== 'string') return null
+  const application = installedApplications.get(appId)
+  if (!application || application.installationState !== 'installed') return null
+  const { registryPath: _registryPath, ...publicApplication } = application
+  return publicApplication
 }
 
 export async function getInstalledApplicationIcon(appId: unknown): Promise<string | null> {
@@ -395,12 +462,21 @@ export async function launchApplicationUninstaller(
   appId: unknown,
   window: BrowserWindow,
   backupRegistryBeforeUninstall = true
-): Promise<{ status: 'launched' | 'cancelled'; registryBackupCreated: boolean }> {
+): Promise<{
+  status: 'removed' | 'still-registered' | 'cancelled'
+  registryBackupCreated: boolean
+}> {
+  if (getDiscansTestRoot()) {
+    throw new Error('Kaldırıcı test kipinde başlatılamaz.')
+  }
   if (typeof appId !== 'string') throw new Error('Uygulama seçimi geçersiz.')
   const application = installedApplications.get(appId)
   if (!application) throw new Error('Uygulama listesi yenilenmiş. Lütfen uygulamayı yeniden seçin.')
   if (!application.uninstallCommand) {
     throw new Error('Bu uygulama için kayıt defterinde kaldırma komutu bulunamadı.')
+  }
+  if (!application.registryPath || !isAllowedRegistryPath(application.registryPath)) {
+    throw new Error('Uygulamanın kaldırma kayıt girdisi doğrulanamıyor.')
   }
 
   const parsed = await resolveUninstallExecutable(application.uninstallCommand)
@@ -450,14 +526,45 @@ export async function launchApplicationUninstaller(
       windowsHide: false
     })
     let started = false
-    child.once('error', (error) => reject(new Error(`Kaldırıcı başlatılamadı: ${error.message}`)))
+    let settled = false
+    child.once('error', (error) => {
+      if (settled) return
+      settled = true
+      reject(new Error(`Kaldırıcı başlatılamadı: ${error.message}`))
+    })
     child.once('spawn', () => {
       started = true
-      resolve({ status: 'launched', registryBackupCreated })
     })
-    child.once('close', () => {
-      if (started && !window.isDestroyed()) {
-        window.webContents.send('uninstaller:completed', appId)
+    child.once('close', async () => {
+      if (settled) return
+      if (!started) {
+        settled = true
+        reject(new Error('Kaldırıcı başlatılamadı.'))
+        return
+      }
+      try {
+        const verification = await queryInstalledRegistryApplications()
+        if (verification.skippedCount > 0) {
+          throw new Error('Kaldırma kayıtlarının tamamı doğrulanamadı.')
+        }
+        const stillRegistered = verification.records.some(
+          (record) =>
+            record.RegistryPath.toLocaleLowerCase('en-US') ===
+            application.registryPath?.toLocaleLowerCase('en-US')
+        )
+        if (!stillRegistered) recentlyRemovedApplications.set(application.id, application)
+        settled = true
+        resolve({
+          status: stillRegistered ? 'still-registered' : 'removed',
+          registryBackupCreated
+        })
+      } catch (error) {
+        settled = true
+        reject(
+          error instanceof Error
+            ? new Error(`Kaldırma sonrası doğrulama başarısız: ${error.message}`)
+            : new Error('Kaldırma sonrası kayıt girdisi doğrulanamadı.')
+        )
       }
     })
   })
@@ -548,62 +655,28 @@ function getAllowedRoots(
   return [...uniqueRoots.values()]
 }
 
-function isLikelyApplicationFolder(folderName: string, applicationName: string): boolean {
-  const folder = normalizeName(folderName)
-  const application = normalizeName(applicationName)
-  return (
-    folder.length >= 4 &&
-    application.length >= 4 &&
-    (folder === application ||
-      folder.startsWith(application) ||
-      (folder.length >= 8 &&
-        application.startsWith(folder) &&
-        application.length - folder.length <= 4))
-  )
-}
-
-function getDirectoryCandidateConfidence(
-  folderName: string,
-  applicationName: string,
-  installLocation: string
-): { confidence: CandidateConfidence; reason: string } {
-  const folder = normalizeName(folderName)
-  const application = normalizeName(applicationName)
-  if (folder === application) {
-    return { confidence: 'high', reason: 'Klasör adı uygulama adına tam eşleşiyor.' }
-  }
-  if (installLocation && normalizeName(path.basename(installLocation)) === application) {
-    return { confidence: 'high', reason: 'Kayıtlı yükleme klasörü uygulama ile eşleşiyor.' }
-  }
-  if (folder.length > application.length && folder.startsWith(application)) {
-    return {
-      confidence: 'medium',
-      reason: 'Klasör adı uygulama adını içeriyor; kullanıcı kontrolü gerekli.'
-    }
-  }
-  if (folder.length >= 8 && application.startsWith(folder)) {
-    return { confidence: 'medium', reason: 'Klasör adı uygulama adına benzer; kullanıcı kontrolü gerekli.' }
-  }
-  return { confidence: 'low', reason: 'Klasör adı yalnızca genel bir benzerlik gösteriyor.' }
-}
-
 async function scanApplicationDirectories(
   application: StoredApplication,
-  depth: LeftoverScanDepth
+  depth: LeftoverScanDepth,
+  otherInstalledApplications: Array<Pick<InstalledApplication, 'name' | 'publisher' | 'installLocation'>>,
+  control?: LeftoverScanControl
 ): Promise<{ candidates: StoredCandidate[]; skippedCount: number }> {
   const candidates: StoredCandidate[] = []
   const seenPaths = new Set<string>()
   let skippedCount = 0
-  const publisherName = normalizeName(application.publisher)
+  let totalInspected = 0
   const inspectedLimit = depth === 'advanced' ? 40_000 : 20_000
 
   for (const searchRoot of getAllowedRoots(application, depth)) {
+    if (!isWithinDiscansTestRoot(searchRoot.path)) continue
+    throwIfLeftoverScanCancelled(control)
     const requestedRoot = searchRoot.path
     let root: string
     try {
       const info = await lstat(requestedRoot)
       if (!info.isDirectory() || info.isSymbolicLink()) continue
       root = await realpath(requestedRoot)
+      if (!isWithinDiscansTestRoot(root)) continue
     } catch {
       continue
     }
@@ -611,6 +684,7 @@ async function scanApplicationDirectories(
     const pending = [{ directory: root, depth: 0 }]
     let inspected = 0
     while (pending.length > 0 && inspected < inspectedLimit) {
+      throwIfLeftoverScanCancelled(control)
       const current = pending.pop()
       if (!current) continue
       let entries
@@ -622,10 +696,17 @@ async function scanApplicationDirectories(
       }
 
       for (const entry of entries) {
+        throwIfLeftoverScanCancelled(control)
         inspected += 1
+        totalInspected += 1
         if (inspected >= inspectedLimit) {
           skippedCount += 1
           break
+        }
+        if (totalInspected % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+          reportLeftoverProgress(control, 'directories', totalInspected, current.directory)
+          await yieldToEventLoop()
+          throwIfLeftoverScanCancelled(control)
         }
         const candidatePath = path.join(current.directory, entry.name)
         const isShortcut =
@@ -634,7 +715,12 @@ async function scanApplicationDirectories(
           /\.(?:lnk|url)$/i.test(entry.name)
         if (isShortcut) {
           const shortcutName = path.basename(entry.name, path.extname(entry.name))
-          if (!isApplicationShortcutName(shortcutName, application.name)) continue
+          const candidateConfidence = matchLeftoverDirectory(
+            shortcutName,
+            application,
+            otherInstalledApplications
+          )
+          if (!candidateConfidence) continue
           try {
             const info = await lstat(candidatePath)
             if (!info.isFile() || info.isSymbolicLink()) continue
@@ -643,11 +729,6 @@ async function scanApplicationDirectories(
             const key = normalizeComparablePath(resolvedCandidate)
             if (seenPaths.has(key)) continue
             seenPaths.add(key)
-            const candidateConfidence = getDirectoryCandidateConfidence(
-              shortcutName,
-              application.name,
-              application.installLocation
-            )
             candidates.push({
               id: randomUUID(),
               type: 'file',
@@ -656,59 +737,54 @@ async function scanApplicationDirectories(
               realPath: resolvedCandidate,
               safeRoot: root,
               confidence: candidateConfidence.confidence,
-              reason: `Kaldırılan uygulamayla eşleşen kısayol. ${candidateConfidence.reason}`
+              reason: `Kural: ${candidateConfidence.rule} · Eşleşen terim: ${candidateConfidence.matchedTerm}`
             })
           } catch {
             skippedCount += 1
           }
-          continue
-        }
-        if (!entry.isDirectory() || entry.isSymbolicLink()) continue
-        try {
-          const info = await lstat(candidatePath)
-          if (!info.isDirectory() || info.isSymbolicLink()) {
-            skippedCount += 1
-            continue
-          }
-          const resolvedCandidate = await realpath(candidatePath)
-          if (!isWithinRoot(root, resolvedCandidate)) {
-            skippedCount += 1
-            continue
-          }
+        } else if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          try {
+            const info = await lstat(candidatePath)
+            if (!info.isDirectory() || info.isSymbolicLink()) {
+              skippedCount += 1
+            } else {
+              const resolvedCandidate = await realpath(candidatePath)
+              if (!isWithinRoot(root, resolvedCandidate)) {
+                skippedCount += 1
+              } else {
+                const candidateConfidence = matchLeftoverDirectory(
+                  entry.name,
+                  application,
+                  otherInstalledApplications
+                )
+                const isApplicationFolder = candidateConfidence !== null
+                if (
+                  candidateConfidence &&
+                  !seenPaths.has(normalizeComparablePath(resolvedCandidate))
+                ) {
+                  seenPaths.add(normalizeComparablePath(resolvedCandidate))
+                  reportLeftoverProgress(control, 'sizing', totalInspected, resolvedCandidate)
+                  candidates.push({
+                    id: randomUUID(),
+                    type: 'directory',
+                    path: candidatePath,
+                    sizeBytes: await calculateDirectorySize(resolvedCandidate, control),
+                    realPath: resolvedCandidate,
+                    safeRoot: root,
+                    confidence: candidateConfidence.confidence,
+                    reason: `Kural: ${candidateConfidence.rule} · Eşleşen terim: ${candidateConfidence.matchedTerm}`
+                  })
+                }
 
-          const isApplicationFolder = isLikelyApplicationFolder(entry.name, application.name)
-          const isSharedPublisherFolder =
-            (publisherName.length >= 4 && normalizeName(entry.name) === publisherName) ||
-            SHARED_APPLICATION_FOLDER_NAMES.has(normalizeName(entry.name))
-          if (
-            (isApplicationFolder || isSharedPublisherFolder) &&
-            !seenPaths.has(normalizeComparablePath(resolvedCandidate))
-          ) {
-            seenPaths.add(normalizeComparablePath(resolvedCandidate))
-            const candidateConfidence = getDirectoryCandidateConfidence(
-              entry.name,
-              application.name,
-              application.installLocation
-            )
-            candidates.push({
-              id: randomUUID(),
-              type: 'directory',
-              path: candidatePath,
-              sizeBytes: await calculateDirectorySize(resolvedCandidate),
-              realPath: resolvedCandidate,
-              safeRoot: root,
-              confidence: isSharedPublisherFolder ? 'medium' : candidateConfidence.confidence,
-              reason: isSharedPublisherFolder
-                ? `Ortak yayıncı klasörü; başka uygulama veya paylaşılan veri içerebilir. Manuel inceleme gerekir.`
-                : candidateConfidence.reason
-            })
+                if (current.depth < searchRoot.maxDepth && !isApplicationFolder) {
+                  pending.push({ directory: resolvedCandidate, depth: current.depth + 1 })
+                }
+              }
+            }
+          } catch (error) {
+            if (error instanceof LeftoverScanCancelledError) throw error
+            skippedCount += 1
           }
-
-          if (current.depth < searchRoot.maxDepth && !isApplicationFolder) {
-            pending.push({ directory: resolvedCandidate, depth: current.depth + 1 })
-          }
-        } catch {
-          skippedCount += 1
         }
       }
     }
@@ -716,54 +792,41 @@ async function scanApplicationDirectories(
     if (inspected >= inspectedLimit) skippedCount += 1
 
     const installLocation = application.installLocation
-    if (
-      !installLocation ||
-      !isLikelyApplicationFolder(path.basename(installLocation), application.name)
-    ) {
-      continue
-    }
+    if (!installLocation) continue
+    throwIfLeftoverScanCancelled(control)
     try {
       const installInfo = await lstat(installLocation)
       if (!installInfo.isDirectory() || installInfo.isSymbolicLink()) continue
       const resolvedInstall = await realpath(installLocation)
+      const candidateConfidence = matchLeftoverDirectory(
+        path.basename(installLocation),
+        application,
+        otherInstalledApplications
+      )
       if (
+        candidateConfidence &&
         isWithinRoot(root, resolvedInstall) &&
         !seenPaths.has(resolvedInstall.toLocaleLowerCase('en-US'))
       ) {
         seenPaths.add(resolvedInstall.toLocaleLowerCase('en-US'))
-        const candidateConfidence = getDirectoryCandidateConfidence(
-          path.basename(installLocation),
-          application.name,
-          installLocation
-        )
         candidates.push({
           id: randomUUID(),
           type: 'directory',
           path: installLocation,
-          sizeBytes: await calculateDirectorySize(resolvedInstall),
+          sizeBytes: await calculateDirectorySize(resolvedInstall, control),
           realPath: resolvedInstall,
           safeRoot: root,
           confidence: candidateConfidence.confidence,
-          reason: candidateConfidence.reason
+          reason: `Kural: ${candidateConfidence.rule} · Eşleşen terim: ${candidateConfidence.matchedTerm}`
         })
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof LeftoverScanCancelledError) throw error
       // The uninstaller may already have removed the installation directory.
     }
   }
 
   return { candidates, skippedCount }
-}
-
-function isApplicationShortcutName(name: string, applicationName: string): boolean {
-  const normalizedName = normalizeName(name)
-  const normalizedApplicationName = normalizeName(applicationName)
-  return (
-    normalizedName.length >= 4 &&
-    normalizedApplicationName.length >= 4 &&
-    (normalizedName === normalizedApplicationName ||
-      normalizedName.startsWith(normalizedApplicationName))
-  )
 }
 
 function isAllowedRegistryPath(registryPath: string): boolean {
@@ -806,8 +869,10 @@ function isLeftoverScanDepth(value: unknown): value is LeftoverScanDepth {
 
 export async function scanApplicationLeftovers(
   appId: unknown,
-  requestedDepth: unknown = 'safe'
+  requestedDepth: unknown = 'safe',
+  control?: LeftoverScanControl
 ): Promise<DeepCleanScanResult> {
+  throwIfLeftoverScanCancelled(control)
   if (typeof appId !== 'string') throw new Error('Uygulama seçimi geçersiz.')
   if (!isLeftoverScanDepth(requestedDepth)) throw new Error('Tarama derinliği geçersiz.')
   const depth = requestedDepth
@@ -820,7 +885,11 @@ export async function scanApplicationLeftovers(
       )
     }
 
-    const discovery = await discoverInstalledStoreGames()
+    reportLeftoverProgress(control, 'verifying', 0, application.installLocation)
+    const discovery = getDiscansTestRoot()
+      ? { games: [], skippedCount: 0 }
+      : await discoverInstalledStoreGames()
+    throwIfLeftoverScanCancelled(control)
     if (discovery.skippedCount > 0) {
       throw new Error(
         'Mağaza kayıtlarının tamamı doğrulanamadı. Silme riski almamak için kalıntı taraması durduruldu.'
@@ -842,28 +911,39 @@ export async function scanApplicationLeftovers(
       const info = await lstat(installPath)
       const realInstallPath = await realpath(installPath)
       const safeRoot = path.dirname(realInstallPath)
+      const otherInstalledApplications = [...installedApplications.values()]
+        .filter((installedApplication) => installedApplication.id !== appId)
+        .map(({ name, publisher, installLocation }) => ({ name, publisher, installLocation }))
+      const directoryMatch = matchLeftoverDirectory(
+        path.basename(realInstallPath),
+        application,
+        otherInstalledApplications
+      )
       if (
         info.isDirectory() &&
         !info.isSymbolicLink() &&
         path.basename(realInstallPath) !== '' &&
+        directoryMatch &&
         isWithinRoot(safeRoot, realInstallPath)
       ) {
         candidate = {
           id: randomUUID(),
           type: 'directory',
           path: installPath,
-          sizeBytes: await calculateDirectorySize(realInstallPath),
+          sizeBytes: await calculateDirectorySize(realInstallPath, control),
           realPath: realInstallPath,
           safeRoot,
           storeInstallLocation: realInstallPath,
-          confidence: 'high',
-          reason: 'Steam mağazasından yetim bırakıldığı doğrulanmış oyun klasörü.'
+          confidence: directoryMatch.confidence,
+          reason: `Kural: Steam manifestinde yetim kurulum olarak doğrulandı; ${directoryMatch.rule} · Eşleşen terim: ${directoryMatch.matchedTerm}`
         }
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof LeftoverScanCancelledError) throw error
       candidate = null
     }
 
+    throwIfLeftoverScanCancelled(control)
     const candidates = candidate ? [candidate] : []
     const scanId = randomUUID()
     deepCleanScans.set(scanId, {
@@ -875,6 +955,8 @@ export async function scanApplicationLeftovers(
       const oldestScanId = deepCleanScans.keys().next().value
       if (oldestScanId) deepCleanScans.delete(oldestScanId)
     }
+    for (const item of candidates) logLeftoverCandidate(appId, item)
+    reportLeftoverProgress(control, 'done', 1, application.installLocation)
     return {
       scanId,
       appId,
@@ -895,10 +977,17 @@ export async function scanApplicationLeftovers(
   }
   const registryPath = application.registryPath
 
+  reportLeftoverProgress(control, 'verifying', 0, registryPath)
   const [registry, softwareKeys] = await Promise.all([
     queryInstalledRegistryApplications(),
     queryApplicationSoftwareKeys()
   ])
+  throwIfLeftoverScanCancelled(control)
+  if (registry.skippedCount > 0) {
+    throw new Error(
+      'Yüklü uygulama kayıtlarının tamamı doğrulanamadı. Başka bir uygulamanın klasörünü önermemek için kalıntı taraması durduruldu.'
+    )
+  }
   const normalizedRegistryPath = registryPath.toLocaleLowerCase('en-US')
   const sourceKeyStillExists =
     registry.records.some(
@@ -926,7 +1015,29 @@ export async function scanApplicationLeftovers(
     throw new Error('Aynı uygulama yeniden kayıtlı görünüyor; kalıntı taraması güvenlik için durduruldu.')
   }
 
-  const directoryScan = await scanApplicationDirectories(application, depth)
+  const otherInstalledApplications = [
+    ...registry.records
+      .filter(
+        (record) =>
+          record.RegistryPath.toLocaleLowerCase('en-US') !==
+          application.registryPath?.toLocaleLowerCase('en-US')
+      )
+      .map((record) => ({
+        name: record.Name,
+        publisher: record.Publisher ?? '',
+        installLocation: record.InstallLocation ?? ''
+      })),
+    ...[...installedApplications.values()]
+      .filter((installedApplication) => installedApplication.id !== appId)
+      .map(({ name, publisher, installLocation }) => ({ name, publisher, installLocation }))
+  ]
+  reportLeftoverProgress(control, 'directories', 0, '')
+  const directoryScan = await scanApplicationDirectories(
+    application,
+    depth,
+    otherInstalledApplications,
+    control
+  )
   const candidates = directoryScan.candidates
   const shortcuts = candidates.filter((candidate) => candidate.type === 'file')
   const directories = candidates.filter((candidate) => candidate.type === 'directory')
@@ -945,7 +1056,7 @@ export async function scanApplicationLeftovers(
       safeRoot: '',
       registryPath,
       confidence: 'high',
-      reason: 'Yükleme klasörü bulunamadı; uygulamanın kendi kaldırma kayıt girdisi.'
+      reason: `Kural: Uygulamanın kendi kaldırma kayıt girdisi · Eşleşen terim: ${application.name}`
     })
   }
   const currentNamedApplication = registry.records.find((record) => {
@@ -959,7 +1070,19 @@ export async function scanApplicationLeftovers(
     )
   }
   if (!currentNamedApplication && applicationName.length >= 4) {
+    let inspectedSoftwareKeys = 0
     for (const candidateRegistryPath of currentSoftwareKeys.paths) {
+      throwIfLeftoverScanCancelled(control)
+      inspectedSoftwareKeys += 1
+      if (inspectedSoftwareKeys % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+        reportLeftoverProgress(
+          control,
+          'verifying',
+          inspectedSoftwareKeys,
+          candidateRegistryPath
+        )
+        await yieldToEventLoop()
+      }
       if (
         !isAllowedRegistryPath(candidateRegistryPath) ||
         !isApplicationSoftwareKey(candidateRegistryPath, application.name)
@@ -983,15 +1106,20 @@ export async function scanApplicationLeftovers(
         confidence: safeConfidence,
         reason:
           safeConfidence === 'high'
-            ? 'Kayıt anahtarı uygulama adıyla tam eşleşiyor.'
+            ? `Kural: Kayıt anahtarı uygulama adıyla tam eşleşme · Eşleşen terim: ${path.win32.basename(candidateRegistryPath)}`
             : SHARED_APPLICATION_FOLDER_NAMES.has(registryKeyName)
-              ? 'Paylaşılan yayıncı veya bileşen anahtarı; başka uygulama ayarları içerebilir ve yalnızca elle seçilebilir.'
-              : 'Kayıt anahtarı uygulama adıyla eşleşiyor; ortak ayar veya bileşen içerebilir.'
+              ? `Kural: Paylaşılan yayıncı veya bileşen kayıt anahtarı · Eşleşen terim: ${path.win32.basename(candidateRegistryPath)}`
+              : `Kural: Kayıt yolu uygulama adıyla eşleşme · Eşleşen terim: ${path.win32.basename(candidateRegistryPath)}`
       })
     }
   }
 
-  const allCandidates = [...deduplicated.values()]
+  const allCandidates = [...deduplicated.values()].filter(
+    (candidate) =>
+      candidate.confidence !== 'low' &&
+      (!getDiscansTestRoot() || candidate.type !== 'registry-key')
+  )
+  reportLeftoverProgress(control, 'done', directoryScan.candidates.length, '')
   const scanId = randomUUID()
   deepCleanScans.set(scanId, {
     appId,
@@ -1002,6 +1130,7 @@ export async function scanApplicationLeftovers(
     const oldestScanId = deepCleanScans.keys().next().value
     if (oldestScanId) deepCleanScans.delete(oldestScanId)
   }
+  for (const candidate of allCandidates) logLeftoverCandidate(appId, candidate)
   return {
     scanId,
     appId,
@@ -1022,6 +1151,9 @@ export async function scanApplicationLeftovers(
 }
 
 async function removeRegistryKey(registryPath: string): Promise<void> {
+  if (getDiscansTestRoot()) {
+    throw new Error('Test kipinde kayıt defterine yazılamaz.')
+  }
   if (!isAllowedRegistryPath(registryPath)) {
     throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
   }
@@ -1037,6 +1169,14 @@ async function quarantineSelectedItems(
 ): Promise<string | undefined> {
   const uniqueRegistryPaths = [...new Set(registryPaths)]
   if (items.length === 0 && uniqueRegistryPaths.length === 0) return undefined
+  if (getDiscansTestRoot()) {
+    if (uniqueRegistryPaths.length > 0) {
+      throw new Error('Test kipinde kayıt defteri yedeklemesi kullanılamaz.')
+    }
+    for (const item of items) {
+      await assertDiscansTestPath(item.path, 'Karantinaya alınacak kalıntı')
+    }
+  }
 
   const backupDirectory = await mkdtemp(path.join(os.tmpdir(), 'discans-registry-backup-'))
   try {
@@ -1083,8 +1223,7 @@ async function quarantineSelectedItems(
 export async function cleanApplicationLeftovers(
   scanId: unknown,
   candidateIds: unknown,
-  window: BrowserWindow,
-  preferQuarantine = true
+  window: BrowserWindow
 ): Promise<DeepCleanResult> {
   if (
     typeof scanId !== 'string' ||
@@ -1104,20 +1243,18 @@ export async function cleanApplicationLeftovers(
     return candidate
   })
 
-  const confirmation = await dialog.showMessageBox(window, {
+  const confirmation = getDiscansTestRoot()
+    ? { response: 0 }
+    : await dialog.showMessageBox(window, {
     type: 'warning',
     title: 'Seçilen dosyaları temizle',
     message: `${selected.length} seçili dosya temizlenmek üzere hazır.`,
-    detail: `${selected.map((candidate) => candidate.path).join('\n').slice(0, 2800)}\n\n${
-      preferQuarantine
-        ? 'Seçilen dosyalar ve kayıt girdileri geri alınabilir karantinaya alınacak.'
-        : 'Karantina kapalı. Seçilenler kalıcı olarak silinecek ve geri alınamayacak.'
-    }`,
-    buttons: [preferQuarantine ? 'Karantinaya Al' : 'Kalıcı Olarak Sil', 'Vazgeç'],
+    detail: `${selected.map((candidate) => candidate.path).join('\n').slice(0, 2800)}\n\nSeçilen dosyalar ve kayıt girdileri geri alınabilir karantinaya alınacak.`,
+    buttons: ['Karantinaya Al', 'Vazgeç'],
     defaultId: 1,
     cancelId: 1,
     noLink: true
-  })
+      })
   if (confirmation.response !== 0) {
     return { removedCount: 0, skippedCount: 0, failures: [] }
   }
@@ -1178,6 +1315,9 @@ export async function cleanApplicationLeftovers(
       if (candidate.type === 'directory' || candidate.type === 'file') {
         const root = await realpath(candidate.safeRoot)
         const currentPath = await realpath(candidate.path)
+        if (getDiscansTestRoot()) {
+          await assertDiscansTestPath(currentPath, 'Temizlenecek kalıntı')
+        }
         const info = await lstat(candidate.path)
         if (
           (candidate.type === 'directory' ? !info.isDirectory() : !info.isFile()) ||
@@ -1195,6 +1335,9 @@ export async function cleanApplicationLeftovers(
       if (!candidate.registryPath || !isAllowedRegistryPath(candidate.registryPath)) {
         skippedCount += 1
         continue
+      }
+      if (getDiscansTestRoot()) {
+        throw new Error('Test kipinde kayıt defteri girdileri temizlenemez.')
       }
       const stillExists =
         currentRegistry?.records.some(
@@ -1240,46 +1383,19 @@ export async function cleanApplicationLeftovers(
   }
 
   let undoId: string | undefined
-  if (preferQuarantine) {
-    try {
-      undoId = await quarantineSelectedItems(quarantineItemsToMove, registryPathsToQuarantine)
-      removedCount = quarantineItemsToMove.length + registryPathsToQuarantine.length
-    } catch (error) {
-      failures.push({
-        path: [
-          ...quarantineItemsToMove.map((item) => item.path),
-          ...registryPathsToQuarantine
-        ].join(', '),
-        message: `Seçilen kalıntılar güvenli karantinaya alınamadı: ${
-          error instanceof Error ? error.message : 'Bilinmeyen hata'
-        }`
-      })
-    }
-  } else {
-    for (const item of quarantineItemsToMove) {
-      try {
-        await rm(item.path, { recursive: item.type === 'directory', force: false })
-        removedCount += 1
-      } catch (error) {
-        skippedCount += 1
-        failures.push({
-          path: item.path,
-          message: error instanceof Error ? error.message : 'Dosya kalıcı olarak silinemedi.'
-        })
-      }
-    }
-    for (const registryPath of registryPathsToQuarantine) {
-      try {
-        await removeRegistryKey(registryPath)
-        removedCount += 1
-      } catch (error) {
-        skippedCount += 1
-        failures.push({
-          path: registryPath,
-          message: error instanceof Error ? error.message : 'Kayıt girdisi silinemedi.'
-        })
-      }
-    }
+  try {
+    undoId = await quarantineSelectedItems(quarantineItemsToMove, registryPathsToQuarantine)
+    removedCount = quarantineItemsToMove.length + registryPathsToQuarantine.length
+  } catch (error) {
+    failures.push({
+      path: [
+        ...quarantineItemsToMove.map((item) => item.path),
+        ...registryPathsToQuarantine
+      ].join(', '),
+      message: `Seçilen kalıntılar güvenli karantinaya alınamadı: ${
+        error instanceof Error ? error.message : 'Bilinmeyen hata'
+      }`
+    })
   }
 
   deepCleanScans.delete(scanId)
@@ -1300,7 +1416,10 @@ export async function undoApplicationLeftoverCleanup(
   }
 }
 
-async function estimateDirectorySize(root: string): Promise<number | null> {
+async function estimateDirectorySize(
+  root: string,
+  control?: LeftoverScanControl
+): Promise<number | null> {
   try {
     const info = await lstat(root)
     if (!info.isDirectory() || info.isSymbolicLink()) return null
@@ -1311,6 +1430,7 @@ async function estimateDirectorySize(root: string): Promise<number | null> {
   let inspected = 0
   const pending = [root]
   while (pending.length > 0 && inspected < 5000) {
+    throwIfLeftoverScanCancelled(control)
     const directory = pending.pop()
     if (!directory) continue
     let entries
@@ -1320,8 +1440,14 @@ async function estimateDirectorySize(root: string): Promise<number | null> {
       continue
     }
     for (const entry of entries) {
+      throwIfLeftoverScanCancelled(control)
       inspected += 1
       if (inspected >= 5000) break
+      if (inspected % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+        reportLeftoverProgress(control, 'sizing', inspected, directory)
+        await yieldToEventLoop()
+        throwIfLeftoverScanCancelled(control)
+      }
       if (entry.isSymbolicLink()) continue
       const entryPath = path.join(directory, entry.name)
       try {
@@ -1359,7 +1485,11 @@ function getOrphanDirectoryConfidence(folderName: string): {
   }
 }
 
-export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
+export async function scanOrphanLeftovers(
+  control?: LeftoverScanControl
+): Promise<OrphanScanResult> {
+  throwIfLeftoverScanCancelled(control)
+  await recordDiscansTestEvent('orphan-scan-started')
   if (process.platform !== 'win32') {
     return {
       scanId: randomUUID(),
@@ -1369,8 +1499,10 @@ export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
     }
   }
 
+  reportLeftoverProgress(control, 'verifying', 0, '')
   const registry = await queryInstalledRegistryApplications()
   const softwareKeys = await queryApplicationSoftwareKeys()
+  throwIfLeftoverScanCancelled(control)
   const installedNames = new Set(
     registry.records
       .map((record) => normalizeName(record.Name))
@@ -1380,30 +1512,48 @@ export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
   let skippedCount = registry.skippedCount + softwareKeys.skippedCount
   const seen = new Set<string>()
 
+  const testRoot = getDiscansTestRoot()
   const directoryRoots = [
     process.env.LOCALAPPDATA,
     process.env.APPDATA,
     process.env.PROGRAMDATA,
     path.join(os.homedir(), 'AppData', 'LocalLow')
-  ].filter((root): root is string => Boolean(root))
+  ].filter(
+    (root): root is string =>
+      typeof root === 'string' &&
+      (!testRoot || isWithinDiscansTestRoot(root, testRoot))
+  )
 
+  let scannedEntries = 0
   for (const root of directoryRoots) {
+    throwIfLeftoverScanCancelled(control)
     let entries
+    let scanRoot = root
     try {
-      const rootInfo = await lstat(root)
+      const realRoot = await realpath(root)
+      if (testRoot && !isWithinDiscansTestRoot(realRoot, testRoot)) continue
+      const rootInfo = await lstat(realRoot)
       if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) continue
-      entries = await readdir(root, { withFileTypes: true })
+      entries = await readdir(realRoot, { withFileTypes: true })
+      scanRoot = realRoot
     } catch {
       skippedCount += 1
       continue
     }
     for (const entry of entries) {
+      throwIfLeftoverScanCancelled(control)
+      scannedEntries += 1
+      if (scannedEntries % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+        reportLeftoverProgress(control, 'directories', scannedEntries, scanRoot)
+        await yieldToEventLoop()
+        throwIfLeftoverScanCancelled(control)
+      }
       if (!entry.isDirectory() || entry.isSymbolicLink()) continue
       const normalizedName = normalizeName(entry.name)
       if (normalizedName.length < 4 || installedNames.has(normalizedName)) continue
       const confidence = getOrphanDirectoryConfidence(entry.name)
       if (confidence.confidence === 'low') continue
-      const candidatePath = path.join(root, entry.name)
+      const candidatePath = path.join(scanRoot, entry.name)
       const key = candidatePath.toLocaleLowerCase('en-US')
       if (seen.has(key)) continue
       seen.add(key)
@@ -1411,20 +1561,21 @@ export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
         id: randomUUID(),
         type: 'directory',
         path: candidatePath,
-        sizeBytes: await estimateDirectorySize(candidatePath),
+        sizeBytes: await estimateDirectorySize(candidatePath, control),
         confidence: confidence.confidence,
         reason: confidence.reason,
-        origin: `Kullanıcı veya uygulama verisi klasörü: ${root}`
+        origin: `Kullanıcı veya uygulama verisi klasörü: ${scanRoot}`
       })
     }
   }
 
-  const startupRoots = [
+  const startupRoots = testRoot ? [] : [
     process.env.APPDATA ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup') : '',
     process.env.ProgramData ? path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup') : '',
     process.env.PROGRAMDATA ? path.join(process.env.PROGRAMDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup') : ''
   ].filter(Boolean)
   for (const root of startupRoots) {
+    throwIfLeftoverScanCancelled(control)
     let entries
     try {
       entries = await readdir(root, { withFileTypes: true })
@@ -1434,6 +1585,13 @@ export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
       continue
     }
     for (const entry of entries) {
+      throwIfLeftoverScanCancelled(control)
+      scannedEntries += 1
+      if (scannedEntries % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+        reportLeftoverProgress(control, 'directories', scannedEntries, root)
+        await yieldToEventLoop()
+        throwIfLeftoverScanCancelled(control)
+      }
       if (!entry.isFile()) continue
       const candidatePath = path.join(root, entry.name)
       const key = candidatePath.toLocaleLowerCase('en-US')
@@ -1452,6 +1610,13 @@ export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
   }
 
   for (const registryPath of softwareKeys.paths) {
+    throwIfLeftoverScanCancelled(control)
+    scannedEntries += 1
+    if (scannedEntries % LEFTOVER_SCAN_YIELD_INTERVAL === 0) {
+      reportLeftoverProgress(control, 'verifying', scannedEntries, registryPath)
+      await yieldToEventLoop()
+      throwIfLeftoverScanCancelled(control)
+    }
     const name = path.win32.basename(registryPath)
     const normalizedName = normalizeName(name)
     if (
@@ -1480,6 +1645,7 @@ export async function scanOrphanLeftovers(): Promise<OrphanScanResult> {
     const oldestScanId = orphanScans.keys().next().value
     if (oldestScanId) orphanScans.delete(oldestScanId)
   }
+  reportLeftoverProgress(control, 'done', scannedEntries, '')
   return {
     scanId,
     candidates,
@@ -1512,7 +1678,10 @@ export async function cleanOrphanLeftovers(
     return candidate
   })
 
-  const confirmation = await dialog.showMessageBox(window, {
+  const testRoot = getDiscansTestRoot()
+  const confirmation = testRoot
+    ? { response: 0 }
+    : await dialog.showMessageBox(window, {
     type: 'warning',
     title: 'Kalan dosyaları temizle',
     message: `${selected.length} dosya veya kayıt incelenmek üzere hazır.`,
@@ -1528,7 +1697,7 @@ export async function cleanOrphanLeftovers(
     defaultId: 1,
     cancelId: 1,
     noLink: true
-  })
+      })
   if (confirmation.response !== 0) {
     return { removedCount: 0, skippedCount: 0, failures: [] }
   }
@@ -1560,7 +1729,9 @@ export async function cleanOrphanLeftovers(
       try {
         const info = await lstat(candidate.path)
         if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Aday artık güvenli bir klasör değil.')
-        directoryItems.push({ path: await realpath(candidate.path), type: 'directory' })
+        const realCandidate = await realpath(candidate.path)
+        if (testRoot) await assertDiscansTestPath(realCandidate, 'Temizlenecek kalıntı', testRoot)
+        directoryItems.push({ path: realCandidate, type: 'directory' })
       } catch (error) {
         failures.push({
           path: candidate.path,
@@ -1570,6 +1741,14 @@ export async function cleanOrphanLeftovers(
       continue
     }
     if (candidate.type === 'registry-key' && isAllowedRegistryPath(candidate.path)) {
+      if (testRoot) {
+        failures.push({
+          path: candidate.path,
+          message: 'Test kipinde kayıt defteri girdileri temizlenemez.'
+        })
+        skippedCount += 1
+        continue
+      }
       registryPaths.push(candidate.path)
     } else {
       skippedCount += 1
@@ -1577,7 +1756,7 @@ export async function cleanOrphanLeftovers(
   }
 
   let undoId: string | undefined
-  if (preferQuarantine && (directoryItems.length > 0 || registryPaths.length > 0)) {
+  if ((testRoot || preferQuarantine) && (directoryItems.length > 0 || registryPaths.length > 0)) {
     try {
       undoId = await quarantineSelectedItems(directoryItems, registryPaths)
       removedCount += directoryItems.length + registryPaths.length

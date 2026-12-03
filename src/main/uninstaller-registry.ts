@@ -2,6 +2,11 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { parseUninstallCommand } from './uninstaller-command.ts'
+import { getDiscansTestRoot } from './discans-test-scope.ts'
+import {
+  queryTestApplicationSoftwareKeys,
+  queryTestInstalledApplications
+} from './test-installed-applications-provider.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -157,17 +162,27 @@ export function classifyInstalledSoftware(
   publisher: string,
   installLocation: string
 ): InstalledSoftwareCategory {
-  const details = `${name} ${publisher} ${installLocation}`
-  if (/(?:mod|modpack|overwolf|blitz|turkish patch|turkce yama|game patch)/i.test(details)) {
+  const identity = `${name} ${publisher}`
+  if (
+    /\b(?:overwolf|blitz|mobalytics|arctracker|vortex|r2modman|thunderstore|curseforge|mod organizer|nexus mod manager)\b/i.test(
+      identity
+    )
+  ) {
     return 'mod'
   }
-  if (/(?:riot games|riot client|league of legends|valorant|legends of runeterra)/i.test(details)) {
-    return 'game'
-  }
-  if (/(?:microsoft|windows|xbox|visual c\+\+|\.net framework)/i.test(details)) {
+  if (/(?:microsoft|windows|xbox|visual c\+\+|\.net framework)/i.test(identity)) {
     return 'microsoft'
   }
-  if (/(?:\bgame\b|\bgames\b|steamapps[\\/]common|epic games|gog galaxy[\\/]games|xboxgames)/i.test(details)) {
+  if (
+    /(?:riot games|riot client|league of legends|valorant|legends of runeterra)/i.test(identity)
+  ) {
+    return 'game'
+  }
+  if (
+    /(?:\bgame\b|\bgames\b|steamapps[\\/]common|epic games|gog galaxy[\\/]games|xboxgames)/i.test(
+      `${identity} ${installLocation}`
+    )
+  ) {
     return 'game'
   }
   return 'desktop-application'
@@ -187,6 +202,7 @@ export async function queryInstalledRegistryApplications(): Promise<{
   records: RegistryApplicationRecord[]
   skippedCount: number
 }> {
+  if (getDiscansTestRoot()) return queryTestInstalledApplications()
   if (process.platform !== 'win32') {
     throw new Error('Yüklü uygulama listesi yalnızca Windows üzerinde kullanılabilir.')
   }
@@ -233,6 +249,7 @@ export async function queryApplicationSoftwareKeys(): Promise<{
   paths: string[]
   skippedCount: number
 }> {
+  if (getDiscansTestRoot()) return queryTestApplicationSoftwareKeys()
   if (process.platform !== 'win32') {
     throw new Error('Kayıt defteri kalıntı taraması yalnızca Windows üzerinde kullanılabilir.')
   }

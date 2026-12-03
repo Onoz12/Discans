@@ -62,6 +62,7 @@ import {
   clearQuarantineRecords
 } from './recycle-bin-service'
 import { loadAppSettings, saveAppSettings } from './app-settings-store'
+import { initializeAutoUpdater, type AutoUpdaterController } from './auto-updater'
 import {
   cleanApplicationLeftovers,
   getInstalledApplicationIcon,
@@ -259,8 +260,12 @@ function isWithinRoot(root: string, candidate: string): boolean {
 }
 
 async function scanTemp(): Promise<TempScanResult> {
-  const requestedRoot = path.resolve(os.tmpdir())
+  const testRoot = getDiscansTestRoot()
+  const requestedRoot = testRoot
+    ? path.join(testRoot, 'Temp')
+    : path.resolve(os.tmpdir())
   const root = await realpath(requestedRoot)
+  if (testRoot) await assertDiscansTestPath(root, 'Geçici dosya tarama yolu', testRoot)
   const rootInfo = await lstat(root)
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
     throw new Error('Kullanıcı geçici dosya klasörü güvenli bir dizin değil.')
@@ -341,7 +346,9 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
   const { root, files } = currentSnapshot.scan
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
   const useQuarantine = appSettings.preferQuarantine
-  const confirmation = await dialog.showMessageBox(window, {
+  const confirmation = getDiscansTestRoot()
+    ? { response: 0 }
+    : await dialog.showMessageBox(window, {
     type: 'warning',
     title: 'Geçici dosyaları temizle',
     message: `${files.length} dosya silinecek.`,
@@ -354,7 +361,7 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
     defaultId: 1,
     cancelId: 1,
     noLink: true
-  })
+      })
 
   if (confirmation.response !== 0) {
     return { status: 'cancelled', deletedFiles: 0, deletedBytes: 0, skippedFiles: 0 }
@@ -441,6 +448,9 @@ async function undoTempCleanup(undoId: unknown): Promise<TempCleanResult> {
 }
 
 async function emptyRecycleBin(window: BrowserWindow): Promise<'completed' | 'cancelled'> {
+  if (getDiscansTestRoot()) {
+    throw new Error('Windows Çöp Kutusu test kipinde kullanılamaz.')
+  }
   if (process.platform !== 'win32') {
     throw new Error('Çöp Kutusu temizliği şu anda yalnızca Windows üzerinde destekleniyor.')
   }
@@ -933,6 +943,17 @@ function requireTrustedInvoke(event: IpcMainInvokeEvent): BrowserWindow {
   return window
 }
 
+async function trackScan<T>(operation: () => Promise<T>): Promise<T> {
+  activeScanOperations += 1
+  autoUpdaterController?.notifyActivityChanged()
+  try {
+    return await operation()
+  } finally {
+    activeScanOperations -= 1
+    autoUpdaterController?.notifyActivityChanged()
+  }
+}
+
 app.whenReady().then(async () => {
   const settingsPath = path.join(app.getPath('userData'), 'settings.json')
   try {
@@ -943,87 +964,257 @@ app.whenReady().then(async () => {
   }
   if (process.platform === 'win32') app.setAppUserModelId('com.discans.desktop')
   createWindow()
+  if (!getDiscansTestRoot()) {
+    autoUpdaterController = initializeAutoUpdater({
+      isPackaged: app.isPackaged,
+      automaticChecksEnabled: appSettings.checkForUpdatesAutomatically,
+      getWindow: () => mainWindow,
+      isBusy: () => activeScanOperations > 0 || migrationRunning
+    })
+  }
 
-  ipcMain.handle('app-settings:get', (event) => {
+  registerInvokeHandler('app-settings:get', (event) => {
     requireTrustedInvoke(event)
     return appSettings
   })
-  ipcMain.handle('app-settings:update', async (event, settings: unknown) => {
+  registerInvokeHandler('app-settings:update', async (event, settings: unknown) => {
     const window = requireTrustedInvoke(event)
     appSettings = await saveAppSettings(settingsPath, settings)
+    autoUpdaterController?.setAutomaticChecksEnabled(appSettings.checkForUpdatesAutomatically)
     applyWindowStartupBehavior(window, appSettings.windowStartupBehavior)
     return appSettings
   })
-  ipcMain.handle('quarantine:list', (event) => {
+  registerInvokeHandler('auto-updater:get-status', (event) => {
+    requireTrustedInvoke(event)
+    return autoUpdaterController?.getStatus()
+  })
+  registerInvokeHandler('auto-updater:check-now', (event) => {
+    requireTrustedInvoke(event)
+    return autoUpdaterController?.checkNow()
+  })
+  registerInvokeHandler('auto-updater:download', (event) => {
+    requireTrustedInvoke(event)
+    return autoUpdaterController?.download()
+  })
+  registerInvokeHandler('auto-updater:install', (event) => {
+    requireTrustedInvoke(event)
+    autoUpdaterController?.install()
+  })
+  registerInvokeHandler('feedback:get-diagnostics', (event, locale: unknown) => {
+    requireTrustedInvoke(event)
+    const supportedLocale = ['tr', 'en', 'de', 'es', 'fr', 'ru'].includes(String(locale))
+      ? String(locale)
+      : 'en'
+    return {
+      appVersion: app.getVersion(),
+      windowsVersion: `${os.version()} (${os.release()})`,
+      locale: supportedLocale,
+      events: errorLog.getRecent().map((entry) => ({
+        ...entry,
+        source: maskWindowsUsernames(entry.source),
+        message: maskWindowsUsernames(entry.message)
+      }))
+    }
+  })
+  registerInvokeHandler('feedback:open-issue', async (event, value: unknown) => {
+    requireTrustedInvoke(event)
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      !('title' in value) ||
+      typeof value.title !== 'string' ||
+      !('body' in value) ||
+      typeof value.body !== 'string' ||
+      !('labels' in value) ||
+      typeof value.labels !== 'string' ||
+      value.title.length > 200 ||
+      value.body.length > 250_000 ||
+      !FEEDBACK_LABELS.has(value.labels)
+    ) {
+      throw new Error('Feedback issue details are invalid.')
+    }
+    const issueUrl = new URL(createGitHubIssueUrl(value.title, value.body, value.labels))
+    if (
+      issueUrl.protocol !== 'https:' ||
+      issueUrl.hostname !== 'github.com' ||
+      issueUrl.pathname !== '/Onoz12/Discans/issues/new' ||
+      issueUrl.username ||
+      issueUrl.password ||
+      issueUrl.href.length > MAX_GITHUB_ISSUE_URL_LENGTH
+    ) {
+      throw new Error('Feedback issue URL is not allowed or exceeds the size limit.')
+    }
+    await shell.openExternal(issueUrl.href)
+  })
+  registerInvokeHandler(
+    'feedback:save-report',
+    async (event, contents: unknown, dialogTitle: unknown, textFileLabel: unknown) => {
+      const window = requireTrustedInvoke(event)
+      if (
+        typeof contents !== 'string' ||
+        contents.length > 3_000_000 ||
+        typeof dialogTitle !== 'string' ||
+        dialogTitle.length > 120 ||
+        typeof textFileLabel !== 'string' ||
+        textFileLabel.length > 80
+      ) {
+        throw new Error('Feedback report content is invalid.')
+      }
+      const selection = await dialog.showSaveDialog(window, {
+        title: dialogTitle,
+        defaultPath: path.join(app.getPath('documents'), 'Discans-feedback-report.txt'),
+        filters: [{ name: textFileLabel, extensions: ['txt'] }]
+      })
+      if (selection.canceled || !selection.filePath) return false
+      await writeFile(selection.filePath, contents, 'utf8')
+      return true
+    }
+  )
+  registerInvokeHandler('feedback:copy-text', (event, value: unknown) => {
+    requireTrustedInvoke(event)
+    if (typeof value !== 'string' || value.length > 3_000_000) {
+      throw new Error('Clipboard text is invalid.')
+    }
+    clipboard.writeText(value)
+  })
+  registerInvokeHandler('quarantine:list', (event) => {
     requireTrustedInvoke(event)
     return listQuarantineRecords()
   })
-  ipcMain.handle('quarantine:restore', (event, recordId: unknown) => {
+  registerInvokeHandler('quarantine:restore', (event, recordId: unknown) => {
     requireTrustedInvoke(event)
     return restoreQuarantineRecord(recordId)
   })
-  ipcMain.handle('quarantine:delete', (event, recordId: unknown) => {
+  registerInvokeHandler('quarantine:delete', (event, recordId: unknown) => {
     requireTrustedInvoke(event)
     return permanentlyDeleteQuarantineRecord(recordId)
   })
-  ipcMain.handle('quarantine:clean-expired', (event, retentionDays: unknown) => {
+  registerInvokeHandler('quarantine:clean-expired', (event, retentionDays: unknown) => {
     requireTrustedInvoke(event)
     if (retentionDays !== 30 && retentionDays !== 90) {
       throw new Error('Karantina saklama süresi geçersiz.')
     }
     return cleanExpiredQuarantineRecords(retentionDays)
   })
-  ipcMain.handle('quarantine:clear', (event) => {
+  registerInvokeHandler('quarantine:clear', (event) => {
     requireTrustedInvoke(event)
     return clearQuarantineRecords()
   })
 
-  ipcMain.handle('quick-cleaner:scan-temp', (event) => {
+  registerInvokeHandler('quick-cleaner:scan-temp', (event) => {
     requireTrustedInvoke(event)
-    return scanTemp()
+    return trackScan(scanTemp)
   })
-  ipcMain.handle('quick-cleaner:clean-temp', (event, scanId: unknown) =>
+  registerInvokeHandler('quick-cleaner:clean-temp', (event, scanId: unknown) =>
     cleanTemp(scanId, requireTrustedInvoke(event))
   )
-  ipcMain.handle('quick-cleaner:undo-temp-cleanup', (event, undoId: unknown) => {
+  registerInvokeHandler('quick-cleaner:undo-temp-cleanup', (event, undoId: unknown) => {
     requireTrustedInvoke(event)
     return undoTempCleanup(undoId)
   })
-  ipcMain.handle('quick-cleaner:empty-recycle-bin', (event) =>
+  registerInvokeHandler('quick-cleaner:empty-recycle-bin', (event) =>
     emptyRecycleBin(requireTrustedInvoke(event))
   )
-  ipcMain.handle('disk-storage-analyzer:list-locations', (event) => {
+  registerInvokeHandler('disk-storage-analyzer:list-locations', (event) => {
     requireTrustedInvoke(event)
+    const testRoot = getDiscansTestRoot()
+    if (testRoot) {
+      return [{ path: testRoot, label: 'Test root', totalBytes: null, freeBytes: null }]
+    }
     return listDiskStorageLocations()
   })
-  ipcMain.handle('disk-storage-analyzer:open-in-explorer', (event, itemPath: unknown) => {
+  registerInvokeHandler('disk-storage-analyzer:open-in-explorer', (event, itemPath: unknown) => {
     requireTrustedInvoke(event)
     return openDiskItemInExplorer(itemPath)
   })
-  ipcMain.handle('disk-storage-analyzer:remove-category-item', (event, itemPath: unknown) =>
-    removeCategoryItem(itemPath, requireTrustedInvoke(event))
+  registerInvokeHandler(
+    'disk-storage-analyzer:quarantine-large-file',
+    (event, itemPath: unknown) => quarantineLargeFile(itemPath, requireTrustedInvoke(event))
   )
-  ipcMain.handle('disk-storage-analyzer:choose-folder', async (event) => {
+  registerInvokeHandler(
+    'disk-storage-analyzer:remove-category-item',
+    (event, target: unknown, action: unknown, labels: unknown) =>
+      removeCategoryItem(
+        target,
+        requireTrustedInvoke(event),
+        action,
+        labels === undefined ? undefined : readNativeContextMenuLabels(labels)
+      )
+  )
+  registerInvokeHandler(
+    'native-context-menu:show',
+    (event, target: unknown, labels: unknown) =>
+      showNativeContextMenu(target, labels, requireTrustedInvoke(event))
+  )
+  registerInvokeHandler('native-context-menu:copy-path', (event, target: unknown) => {
+    requireTrustedInvoke(event)
+    return copyKnownContextPath(target)
+  })
+  registerInvokeHandler('disk-storage-analyzer:choose-folder', async (event) => {
+    const testRoot = getDiscansTestRoot()
+    if (testRoot) {
+      requireTrustedInvoke(event)
+      return testRoot
+    }
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
       title: 'Taranacak klasörü seçin',
       properties: ['openDirectory']
     })
     return selection.canceled ? null : selection.filePaths[0] ?? null
   })
-  ipcMain.handle('disk-storage-analyzer:scan', async (event, folderPath: unknown) => {
+  registerInvokeHandler('disk-storage-analyzer:scan', async (event, folderPath: unknown) => {
     if (typeof folderPath !== 'string') {
       throw new Error('Tarama yolu metin biçiminde olmalıdır.')
     }
     requireTrustedInvoke(event)
+    if (getDiscansTestRoot()) {
+      await assertDiscansTestPath(folderPath, 'Disk tarama yolu', getDiscansTestRoot(), true)
+    }
     if (diskScanRunning) throw new Error('Başka bir disk taraması devam ediyor.')
+    await recordDiscansTestEvent('disk-scan-started')
     diskScanRunning = true
+    activeScanOperations += 1
+    autoUpdaterController?.notifyActivityChanged()
     diskScanPaused = false
     diskScanCancelled = false
     diskScanCache = undefined
+    latestDiskScanPaths = undefined
     let outcome: 'completed' | 'cancelled' | 'failed' = 'failed'
+    const totalStartedAt = performance.now()
+    const stageDurations: Partial<Record<DiskStorageProgress['stage'], number>> = {}
+    let activeStage: DiskStorageProgress['stage'] = 'scanning'
+    let stageStartedAt = totalStartedAt
+    let latestProgress: DiskStorageProgress = {
+      stage: 'scanning',
+      scannedEntries: 0,
+      scannedFiles: 0,
+      scannedBytes: 0,
+      currentPath: folderPath,
+      estimatedTotalBytes: null,
+      startedAt: Date.now()
+    }
+    const reportStage = (stage: DiskStorageProgress['stage']) => {
+      const now = performance.now()
+      if (stage !== activeStage) {
+        stageDurations[activeStage] = now - stageStartedAt
+        activeStage = stage
+        stageStartedAt = now
+      }
+      latestProgress = { ...latestProgress, stage }
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('disk-storage-analyzer:progress', latestProgress)
+      }
+    }
     try {
+      reportStage('scanning')
+      const largeFileThresholdMb = appSettings.largeFileThresholdMb
+      const inventory = await listInstalledApplications()
+      const installedApplications = inventory.applications.filter(
+        (application) => application.installationState === 'installed'
+      )
       let lastProgressSentAt = 0
       const result = await scanDiskStorage(folderPath, (progress) => {
+        latestProgress = progress
         const now = Date.now()
         if (
           (lastProgressSentAt === 0 || now - lastProgressSentAt >= DISK_PROGRESS_SEND_INTERVAL_MS) &&
@@ -1043,6 +1234,92 @@ app.whenReady().then(async () => {
           }
         }
       })
+      reportStage('classifying')
+      let largeFiles: ReturnType<typeof filterLargeFiles>
+      let classification: ReturnType<typeof classifyStorageInventory>
+      try {
+        const workerResult = await classifyStorageInWorker(
+          result.children,
+          result.rootPath,
+          installedApplications,
+          largeFileThresholdMb * 1024 ** 2,
+          getLargeFileExcludedRoots()
+        )
+        largeFiles = workerResult.largeFiles
+        classification = workerResult.classification
+      } catch (error) {
+        errorLog.add(
+          'error',
+          'disk-storage-classification-worker',
+          formatLogArguments([error])
+        )
+        const files: DiskStorageNode[] = []
+        const pendingFiles = [...result.children]
+        let visitedFiles = 0
+        while (pendingFiles.length > 0) {
+          const node = pendingFiles.pop()
+          if (!node) continue
+          if (node.type === 'file') files.push(node)
+          else {
+            for (
+              let start = 0;
+              start < node.children.length;
+              start += DISK_SCAN_YIELD_INTERVAL
+            ) {
+              const end = Math.min(start + DISK_SCAN_YIELD_INTERVAL, node.children.length)
+              for (let index = start; index < end; index += 1) {
+                const child = node.children[index]
+                if (child) pendingFiles.push(child)
+              }
+              if (end < node.children.length) await yieldToEventLoop()
+            }
+          }
+          visitedFiles += 1
+          if (visitedFiles % DISK_SCAN_YIELD_INTERVAL === 0) await yieldToEventLoop()
+        }
+        largeFiles = filterLargeFiles(
+          files,
+          largeFileThresholdMb * 1024 ** 2,
+          installedApplications,
+          getLargeFileExcludedRoots()
+        )
+        classification = classifyStorageInventory(
+          result.children,
+          installedApplications,
+          new Set(largeFiles.map((file) => file.path))
+        )
+      }
+      reportStage('preparing')
+      const pendingClassifications = [...result.children]
+      let classifiedNodeCount = 0
+      while (pendingClassifications.length > 0) {
+        const node = pendingClassifications.pop()
+        if (!node) continue
+        node.category = classification.categoriesByPath.get(node.path) ?? 'other'
+        for (
+          let end = node.children.length;
+          end > 0;
+          end -= DISK_SCAN_YIELD_INTERVAL
+        ) {
+          const start = Math.max(0, end - DISK_SCAN_YIELD_INTERVAL)
+          for (let index = end - 1; index >= start; index -= 1) {
+            const child = node.children[index]
+            if (child) pendingClassifications.push(child)
+          }
+          if (start > 0) await yieldToEventLoop()
+        }
+        classifiedNodeCount += 1
+        if (classifiedNodeCount % DISK_SCAN_YIELD_INTERVAL === 0) {
+          await yieldToEventLoop()
+        }
+      }
+      result.categoryBytes = classification.categoryBytes
+      result.inventoryClassificationVersion = 2
+      result.largeFileThresholdMb = largeFileThresholdMb
+      result.largeFiles = largeFiles
+      result.applicationSizes = classification.applicationSizes
+      result.applicationAllocatedSizes = classification.applicationAllocatedSizes
+      result.unknownFolders = classification.unknownFolders
       const rootNode: DiskStorageNode = {
         name: path.basename(result.rootPath) || result.rootPath,
         path: result.rootPath,
@@ -1058,65 +1335,34 @@ app.whenReady().then(async () => {
         children: result.children
       }
       const nodes: DiskStorageNode[] = []
-      const pendingNodes: Array<{ node: DiskStorageNode; parentCategory: DiskStorageNode['category'] | null }> = [
-        { node: rootNode, parentCategory: null }
-      ]
+      const pendingNodes = [rootNode]
       const fileSummaries = createFileSummaries()
-      const modFolders: DiskStorageScanSummary['modFolders'] = []
       while (pendingNodes.length > 0) {
-        const current = pendingNodes.pop()
-        if (!current) continue
-        const { node, parentCategory } = current
+        const node = pendingNodes.pop()
+        if (!node) continue
         nodes.push(node)
-        if (
-          node.type === 'directory' &&
-          node.category === 'mod-tool' &&
-          parentCategory !== 'mod-tool'
-        ) {
-          modFolders.push({
-            name: node.name,
-            path: node.path,
-            sizeBytes: node.sizeBytes,
-            confidence: 'medium',
-            reason: 'Dosya yolu mod/patch kalıbıyla eşleşti; uygulama bağlantısı doğrulanmadı.'
-          })
-        }
         if (node.type === 'file') {
           fileSummaries[node.category].count += 1
           recordLargestFile(fileSummaries[node.category].topFiles, node)
-          if (node.category !== 'media' && node.sizeBytes >= 100 * 1024 * 1024) {
-            const mediaSummary = fileSummaries.media
-            mediaSummary.count += 1
-            mediaSummary.largeFileBytes += node.sizeBytes
-            recordLargestFile(mediaSummary.topFiles, node)
+          if (node.category === 'media') {
+            fileSummaries.media.largeFileBytes += node.sizeBytes
           }
         }
-        for (let index = node.children.length - 1; index >= 0; index -= 1) {
-          pendingNodes.push({ node: node.children[index], parentCategory: node.category })
+        for (
+          let end = node.children.length;
+          end > 0;
+          end -= DISK_SCAN_YIELD_INTERVAL
+        ) {
+          const start = Math.max(0, end - DISK_SCAN_YIELD_INTERVAL)
+          for (let index = end - 1; index >= start; index -= 1) {
+            const child = node.children[index]
+            if (child) pendingNodes.push(child)
+          }
+          if (start > 0) await yieldToEventLoop()
         }
-        if (nodes.length % DISK_SCAN_CHUNK_SIZE === 0) {
-          await new Promise<void>((resolve) => setImmediate(resolve))
+        if (nodes.length % DISK_SCAN_YIELD_INTERVAL === 0) {
+          await yieldToEventLoop()
         }
-      }
-      try {
-        const modDiscovery = await discoverModFolders()
-        for (const folder of modDiscovery.folders) {
-          if (modFolders.some((existing) => existing.path === folder.path)) continue
-          const matchingNode = nodes.find(
-            (node) =>
-              node.type === 'directory' &&
-              node.path.toLocaleLowerCase('en-US') === folder.path.toLocaleLowerCase('en-US')
-          )
-          modFolders.push({
-            name: folder.name,
-            path: folder.path,
-            sizeBytes: matchingNode?.sizeBytes ?? 0,
-            confidence: folder.confidence,
-            reason: folder.reason
-          })
-        }
-      } catch {
-        // Mod Manager discovery is optional; the disk scan remains usable.
       }
       const scanId = randomUUID()
       const { children: _children, ...summary } = result
@@ -1125,11 +1371,30 @@ app.whenReady().then(async () => {
         scanId,
         nodeCount: nodes.length,
         fileSummaries,
-        modFolders: modFolders
-          .sort((left, right) => right.sizeBytes - left.sizeBytes)
-          .slice(0, 20)
+        modFolders: [],
+        largeFiles
       }
       diskScanCache = { scanId, summary: scanSummary, nodes }
+      latestDiskScanPaths = {
+        scanId,
+        paths: new Set(nodes.map((node) => normalizeWindowsPath(node.path)))
+      }
+      reportStage('done')
+      if (!app.isPackaged) {
+        stageDurations.done = performance.now() - stageStartedAt
+        console.info('[Disk scan performance]', {
+          rootPath: result.rootPath,
+          stagesMs: Object.fromEntries(
+            Object.entries(stageDurations).map(([stage, duration]) => [
+              stage,
+              Number((duration ?? 0).toFixed(1))
+            ])
+          ),
+          totalMs: Number((performance.now() - totalStartedAt).toFixed(1)),
+          files: result.fileCount,
+          folders: result.folderCount
+        })
+      }
       outcome = 'completed'
       return scanSummary
     } catch (error) {
@@ -1137,10 +1402,12 @@ app.whenReady().then(async () => {
       throw error
     } finally {
       diskScanRunning = false
+      activeScanOperations -= 1
+      autoUpdaterController?.notifyActivityChanged()
       notifyDiskScan(outcome)
     }
   })
-  ipcMain.handle(
+  registerInvokeHandler(
     'disk-storage-analyzer:get-result-chunk',
     (event, scanId: unknown, offset: unknown, limit: unknown): DiskStorageNodeRecord[] => {
       requireTrustedInvoke(event)
@@ -1165,6 +1432,7 @@ app.whenReady().then(async () => {
         parentPath: node.path === diskScanCache?.summary.rootPath ? null : path.dirname(node.path),
         type: node.type,
         sizeBytes: node.sizeBytes,
+        modifiedAt: node.modifiedAt,
         allocatedSizeBytes: node.allocatedSizeBytes,
         sparse: node.sparse,
         compressed: node.compressed,
@@ -1175,69 +1443,133 @@ app.whenReady().then(async () => {
       }))
     }
   )
-  ipcMain.handle('disk-storage-analyzer:release-result', (event, scanId: unknown) => {
+  registerInvokeHandler('disk-storage-analyzer:release-result', (event, scanId: unknown) => {
     requireTrustedInvoke(event)
     if (typeof scanId === 'string' && diskScanCache?.scanId === scanId) {
       diskScanCache = undefined
     }
   })
-  ipcMain.handle('disk-storage-analyzer:pause', (event) => {
+  registerInvokeHandler('disk-storage-analyzer:pause', (event) => {
     requireTrustedInvoke(event)
     if (diskScanRunning) diskScanPaused = true
   })
-  ipcMain.handle('disk-storage-analyzer:resume', (event) => {
+  registerInvokeHandler('disk-storage-analyzer:resume', (event) => {
     requireTrustedInvoke(event)
     diskScanPaused = false
   })
-  ipcMain.handle('disk-storage-analyzer:cancel', (event) => {
+  registerInvokeHandler('disk-storage-analyzer:cancel', (event) => {
     requireTrustedInvoke(event)
     if (diskScanRunning) {
       diskScanCancelled = true
       diskScanPaused = false
     }
   })
-  ipcMain.handle('uninstaller:list-applications', (event) => {
+  registerInvokeHandler('uninstaller:list-applications', (event) => {
     requireTrustedInvoke(event)
     return listInstalledApplications()
   })
-  ipcMain.handle('uninstaller:open-install-location', (event, appId: unknown) => {
+  registerInvokeHandler('uninstaller:open-install-location', (event, appId: unknown) => {
     requireTrustedInvoke(event)
     return openApplicationInstallLocation(appId)
   })
-  ipcMain.handle('uninstaller:get-icon', (event, appId: unknown) => {
+  registerInvokeHandler('uninstaller:get-icon', (event, appId: unknown) => {
     requireTrustedInvoke(event)
     return getInstalledApplicationIcon(appId)
   })
-  ipcMain.handle('uninstaller:launch', (event, appId: unknown) =>
+  registerInvokeHandler('uninstaller:launch', (event, appId: unknown) =>
     launchApplicationUninstaller(
       appId,
       requireTrustedInvoke(event),
       appSettings.backupRegistryBeforeUninstall
     )
   )
-  ipcMain.handle('uninstaller:scan-leftovers', (event, appId: unknown, depth: unknown) => {
+  registerInvokeHandler(
+    'uninstaller:scan-leftovers',
+    async (event, appId: unknown, depth: unknown, requestId: unknown) => {
+      const window = requireTrustedInvoke(event)
+      if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 160) {
+        throw new Error('Kalıntı tarama isteği geçersiz.')
+      }
+      if (leftoverScanCancellations.has(requestId)) {
+        throw new Error('Bu kalıntı taraması zaten devam ediyor.')
+      }
+      let cancelled = false
+      leftoverScanCancellations.set(requestId, () => {
+        cancelled = true
+      })
+      try {
+        return await trackScan(() =>
+          scanApplicationLeftovers(appId, depth, {
+            isCancelled: () => cancelled,
+            onProgress: (progress) => {
+              if (!window.webContents.isDestroyed()) {
+                window.webContents.send('uninstaller:leftover-scan-progress', {
+                  requestId,
+                  progress
+                })
+              }
+            }
+          })
+        )
+      } finally {
+        leftoverScanCancellations.delete(requestId)
+      }
+    }
+  )
+  registerInvokeHandler('uninstaller:cancel-leftover-scan', (event, requestId: unknown) => {
     requireTrustedInvoke(event)
-    return scanApplicationLeftovers(appId, depth)
+    if (typeof requestId !== 'string') throw new Error('Kalıntı tarama isteği geçersiz.')
+    leftoverScanCancellations.get(requestId)?.()
   })
-  ipcMain.handle(
+  registerInvokeHandler(
     'uninstaller:clean-leftovers',
     (event, scanId: unknown, candidateIds: unknown) =>
       cleanApplicationLeftovers(
         scanId,
         candidateIds,
-        requireTrustedInvoke(event),
-        appSettings.preferQuarantine
+        requireTrustedInvoke(event)
       )
   )
-  ipcMain.handle('uninstaller:undo-cleanup', (event, undoId: unknown) => {
+  registerInvokeHandler('uninstaller:undo-cleanup', (event, undoId: unknown) => {
     requireTrustedInvoke(event)
     return undoApplicationLeftoverCleanup(undoId)
   })
-  ipcMain.handle('uninstaller:scan-orphans', (event) => {
-    requireTrustedInvoke(event)
-    return scanOrphanLeftovers()
+  registerInvokeHandler('uninstaller:scan-orphans', async (event, requestId: unknown) => {
+    const window = requireTrustedInvoke(event)
+    if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 160) {
+      throw new Error('Yetim kalıntı tarama isteği geçersiz.')
+    }
+    if (leftoverScanCancellations.has(requestId)) {
+      throw new Error('Bu kalıntı taraması zaten devam ediyor.')
+    }
+    let cancelled = false
+    leftoverScanCancellations.set(requestId, () => {
+      cancelled = true
+    })
+    try {
+      return await trackScan(() =>
+        scanOrphanLeftovers({
+          isCancelled: () => cancelled,
+          onProgress: (progress) => {
+            if (!window.webContents.isDestroyed()) {
+              window.webContents.send('uninstaller:leftover-scan-progress', {
+                requestId,
+                progress
+              })
+            }
+          }
+        })
+      )
+    } finally {
+      leftoverScanCancellations.delete(requestId)
+    }
   })
-  ipcMain.handle('uninstaller:clean-orphans', (event, scanId: unknown, candidateIds: unknown) =>
+  registerInvokeHandler('uninstaller:cancel-orphan-scan', (event, requestId: unknown) => {
+    requireTrustedInvoke(event)
+    if (typeof requestId !== 'string') throw new Error('Yetim kalıntı tarama isteği geçersiz.')
+    leftoverScanCancellations.get(requestId)?.()
+  })
+  registerInvokeHandler('uninstaller:clean-orphans', (event, scanId: unknown, candidateIds: unknown) =>
     cleanOrphanLeftovers(
       scanId,
       candidateIds,
@@ -1245,30 +1577,31 @@ app.whenReady().then(async () => {
       appSettings.preferQuarantine
     )
   )
-  ipcMain.handle('uninstaller:undo-orphan-cleanup', (event, undoId: unknown) => {
+  registerInvokeHandler('uninstaller:undo-orphan-cleanup', (event, undoId: unknown) => {
     requireTrustedInvoke(event)
     return undoOrphanCleanup(undoId)
   })
-  ipcMain.handle('migrator:list-drives', (event) => {
+  registerInvokeHandler('migrator:list-drives', (event) => {
     requireTrustedInvoke(event)
     return listDiskStorageLocations()
   })
-  ipcMain.handle('migrator:choose-source-folder', async (event) => {
+  registerInvokeHandler('migrator:choose-source-folder', async (event) => {
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
       title: 'Taşınacak kaynak klasörü seçin',
       properties: ['openDirectory']
     })
     return selection.canceled ? null : selection.filePaths[0] ?? null
   })
-  ipcMain.handle('migrator:choose-target-directory', async (event) => {
+  registerInvokeHandler('migrator:choose-target-directory', async (event) => {
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
       title: 'Hedef sürücüdeki klasörü seçin',
       properties: ['openDirectory', 'createDirectory']
     })
     return selection.canceled ? null : selection.filePaths[0] ?? null
   })
-  ipcMain.handle('migrator:start', async (event, request: unknown) => {
+  registerInvokeHandler('migrator:start', async (event, request: unknown) => {
     const window = requireTrustedInvoke(event)
+    if (getDiscansTestRoot()) throw new Error('Klasör taşıma test kipinde kullanılamaz.')
     if (migrationRunning) throw new Error('Başka bir klasör taşıma işlemi devam ediyor.')
     if (
       !request ||
@@ -1297,6 +1630,7 @@ app.whenReady().then(async () => {
       )
     }
     migrationRunning = true
+    autoUpdaterController?.notifyActivityChanged()
     migrationCancelled = false
     try {
       return await migrateDirectory(migrationRequest, reportProgress, async (details) => {
@@ -1325,14 +1659,16 @@ app.whenReady().then(async () => {
       throw error
     } finally {
       migrationRunning = false
+      autoUpdaterController?.notifyActivityChanged()
     }
   })
-  ipcMain.handle('migrator:cancel', (event) => {
+  registerInvokeHandler('migrator:cancel', (event) => {
     requireTrustedInvoke(event)
     if (migrationRunning) migrationCancelled = true
   })
-  ipcMain.handle('migrator:recover', async (event, request: unknown) => {
+  registerInvokeHandler('migrator:recover', async (event, request: unknown) => {
     const window = requireTrustedInvoke(event)
+    if (getDiscansTestRoot()) throw new Error('Taşıma kurtarma test kipinde kullanılamaz.')
     if (
       !request ||
       typeof request !== 'object' ||

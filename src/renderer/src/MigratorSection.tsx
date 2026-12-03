@@ -5,6 +5,11 @@ import type {
   MigrationResult
 } from '../../shared/migrator'
 import DesktopOnlyNotice from './DesktopOnlyNotice'
+import { ReportableError } from './FeedbackWidget'
+import LoadingStatus from './LoadingStatus'
+import { endActivity, startActivity, updateActivity } from './activity-store'
+import { t } from './i18n'
+import { useDelayedLoading } from './use-delayed-loading'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -19,7 +24,7 @@ function formatBytes(bytes: number): string {
 }
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Beklenmeyen bir hata oluştu.'
+  return error instanceof Error ? error.message : t('Beklenmeyen bir hata oluştu.')
 }
 
 const INITIAL_PROGRESS: MigrationProgress = {
@@ -49,6 +54,7 @@ export default function MigratorSection() {
   const [result, setResult] = useState<MigrationResult | null>(null)
   const [loadingDrives, setLoadingDrives] = useState(true)
   const migrationActive = useRef(false)
+  const showLoading = useDelayedLoading(loadingDrives || busy)
 
   useEffect(() => {
     let active = true
@@ -66,10 +72,23 @@ export default function MigratorSection() {
           typeof api.onProgress !== 'function' ||
           typeof api.listDrives !== 'function'
         ) {
-          throw new Error('Disk Migrator IPC bağlantısı yüklenemedi. Uygulamayı yeniden başlatın.')
+          throw new Error(t('Disk Migrator IPC bağlantısı yüklenemedi. Uygulamayı yeniden başlatın.'))
         }
         unsubscribe = api.onProgress((nextProgress) => {
-          if (active) setProgress(nextProgress)
+          if (active) {
+            setProgress(nextProgress)
+            const label =
+              nextProgress.status === 'copying'
+                ? t('Disk taşınıyor… ({percent}%)', {
+                    percent: Math.floor(nextProgress.progress)
+                  })
+                : nextProgress.status === 'verifying'
+                  ? t('Taşınan veriler doğrulanıyor…')
+                  : nextProgress.status === 'switching'
+                    ? t('Disk bağlantısı güncelleniyor…')
+                    : t('Disk taşıma hazırlanıyor…')
+            updateActivity('disk-migration', label)
+          }
         })
         const availableDrives = await api.listDrives()
         if (!active) return
@@ -98,7 +117,7 @@ export default function MigratorSection() {
     try {
       const api = window.migrator
       if (!api || typeof api.chooseSourceFolder !== 'function') {
-        throw new Error('Kaynak klasör seçimi IPC bağlantısı yüklenemedi.')
+        throw new Error(t('Kaynak klasör seçimi IPC bağlantısı yüklenemedi.'))
       }
       const selectedPath = await api.chooseSourceFolder()
       if (selectedPath) setSourcePath(selectedPath)
@@ -112,7 +131,7 @@ export default function MigratorSection() {
     try {
       const api = window.migrator
       if (!api || typeof api.chooseTargetDirectory !== 'function') {
-        throw new Error('Hedef klasör seçimi IPC bağlantısı yüklenemedi.')
+        throw new Error(t('Hedef klasör seçimi IPC bağlantısı yüklenemedi.'))
       }
       const selectedPath = await api.chooseTargetDirectory()
       if (selectedPath) {
@@ -133,19 +152,23 @@ export default function MigratorSection() {
   async function handleMigrate() {
     if (!sourcePath || !targetDirectory || migrationActive.current) return
     migrationActive.current = true
+    startActivity('disk-migration', t('Disk taşıma hazırlanıyor…'), async () => {
+      updateActivity('disk-migration', t('İptal ediliyor…'))
+      await window.migrator?.cancelMigration()
+    })
     setBusy(true)
     setError('')
     setResult(null)
-    setProgress({ ...INITIAL_PROGRESS, status: 'validating', message: 'Taşıma başlatılıyor…' })
+    setProgress({ ...INITIAL_PROGRESS, status: 'validating', message: t('Taşıma başlatılıyor…') })
     try {
       const api = window.migrator
       if (!api || typeof api.migrate !== 'function') {
-        throw new Error('Taşıma IPC bağlantısı yüklenemedi.')
+        throw new Error(t('Taşıma IPC bağlantısı yüklenemedi.'))
       }
       const migrationResult = await api.migrate({ sourcePath, targetDirectory })
       setResult(migrationResult)
       if (migrationResult.status === 'cancelled') {
-        setProgress({ ...INITIAL_PROGRESS, status: 'cancelled', message: 'Taşıma iptal edildi.' })
+        setProgress({ ...INITIAL_PROGRESS, status: 'cancelled', message: t('Taşıma iptal edildi.') })
       } else {
         setProgress((current) => ({ ...current, status: 'completed', progress: 100 }))
       }
@@ -157,6 +180,7 @@ export default function MigratorSection() {
         message: getErrorMessage(cause)
       }))
     } finally {
+      endActivity('disk-migration')
       migrationActive.current = false
       setBusy(false)
     }
@@ -168,7 +192,7 @@ export default function MigratorSection() {
       setProgress((current) => ({
         ...current,
         status: 'cancelled',
-        message: 'Taşıma iptali gönderildi. Kaynak ve staging güvenli şekilde kontrol ediliyor…'
+        message: t('Taşıma iptali gönderildi. Kaynak ve staging güvenli şekilde kontrol ediliyor…')
       }))
     } catch (cause) {
       setError(getErrorMessage(cause))
@@ -177,6 +201,8 @@ export default function MigratorSection() {
 
   async function handleRecoverMigration() {
     if (!sourcePath || !targetDirectory) return
+    const activityId = 'disk-migration-recovery'
+    startActivity(activityId, t('Taşıma kurtarılıyor…'))
     setBusy(true)
     setError('')
     setResult(null)
@@ -189,6 +215,7 @@ export default function MigratorSection() {
     } catch (cause) {
       setError(getErrorMessage(cause))
     } finally {
+      endActivity(activityId)
       setBusy(false)
     }
   }
@@ -201,28 +228,28 @@ export default function MigratorSection() {
     <section>
       <header className="mb-8">
         <p className="mb-2 text-sm font-medium uppercase tracking-[0.2em] text-accent">
-          Modül 04
+          {t('Modül 04')}
         </p>
-        <h1 className="text-4xl font-semibold tracking-tight">Dosyaları Başka Sürücüye Taşı</h1>
+        <h1 className="text-4xl font-semibold tracking-tight">{t('Dosyaları Başka Sürücüye Taşı')}</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
-          Büyük bir klasörü başka diske taşıyın. İçerikler güvenli biçimde doğrulanır ve
-          eski konum oyuncu uygulamaları için çalışmaya devam eder.
+          {t('Büyük bir klasörü başka diske taşıyın. İçerikler güvenli biçimde doğrulanır ve eski konum oyuncu uygulamaları için çalışmaya devam eder.')}
         </p>
       </header>
 
       {!desktopAvailable && <DesktopOnlyNotice moduleName="Disk Migrator" />}
+      {showLoading && <LoadingStatus label={t('Yükleniyor…')} />}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <article className="rounded-2xl border border-white/10 bg-panel p-5">
           <label className="text-sm font-medium" htmlFor="migrator-source">
-            Kaynak klasör
+            {t('Kaynak klasör')}
           </label>
           <div className="mt-3 flex gap-2">
             <input
               id="migrator-source"
               className="min-w-0 flex-1 rounded-lg border border-white/10 bg-canvas px-3 py-2 text-sm"
               value={sourcePath}
-              placeholder="Taşınacak klasörü seçin"
+              placeholder={t('Taşınacak klasörü seçin')}
               readOnly
             />
             <button
@@ -230,17 +257,17 @@ export default function MigratorSection() {
               disabled={!desktopAvailable || busy}
               onClick={handleChooseSource}
             >
-              Gözat…
+              {t('Gözat…')}
             </button>
           </div>
           <p className="mt-3 text-xs leading-5 text-muted">
-            Gerçek bir oyun veya program klasörü seçin. Özel bağlantılı klasörler güvenlik için taşınmaz.
+            {t('Gerçek bir oyun veya program klasörü seçin. Özel bağlantılı klasörler güvenlik için taşınmaz.')}
           </p>
         </article>
 
         <article className="rounded-2xl border border-white/10 bg-panel p-5">
           <label className="text-sm font-medium" htmlFor="migrator-drive">
-            Hedef sürücü
+            {t('Hedef sürücü')}
           </label>
           <select
             id="migrator-drive"
@@ -250,7 +277,7 @@ export default function MigratorSection() {
             onChange={(event) => handleDriveChange(event.target.value)}
           >
             {drives.length === 0 ? (
-              <option value="">{loadingDrives ? 'Diskler yükleniyor…' : 'Sürücü bulunamadı'}</option>
+              <option value="">{loadingDrives ? t('Diskler yükleniyor…') : t('Sürücü bulunamadı')}</option>
             ) : (
               drives.map((drive) => (
                 <option
@@ -260,21 +287,21 @@ export default function MigratorSection() {
                 >
                   {drive.label}
                   {drive.totalBytes !== null
-                    ? ` · ${formatBytes(drive.freeBytes ?? 0)} boş / ${formatBytes(drive.totalBytes)}`
+                    ? ` · ${t('{free} boş / {total}', { free: formatBytes(drive.freeBytes ?? 0), total: formatBytes(drive.totalBytes) })}`
                     : ''}
                 </option>
               ))
             )}
           </select>
           <label className="mt-4 block text-sm font-medium" htmlFor="migrator-target-directory">
-            Hedef üst klasör
+            {t('Hedef üst klasör')}
           </label>
           <div className="mt-2 flex gap-2">
             <input
               id="migrator-target-directory"
               className="min-w-0 flex-1 rounded-lg border border-white/10 bg-canvas px-3 py-2 text-sm"
               value={targetDirectory}
-              placeholder="Sürücü kökü veya hedef klasör"
+              placeholder={t('Sürücü kökü veya hedef klasör')}
               readOnly
             />
             <button
@@ -282,12 +309,11 @@ export default function MigratorSection() {
               disabled={!desktopAvailable || busy}
               onClick={handleChooseTargetDirectory}
             >
-              Klasör Seç…
+              {t('Klasör Seç…')}
             </button>
           </div>
           <p className="mt-3 text-xs leading-5 text-muted">
-            Seçilen klasörün içine kaynak klasör adıyla yeni bir klasör oluşturulur. Hedef sürücü
-            kaynaktan farklı olmalıdır.
+            {t('Seçilen klasörün içine kaynak klasör adıyla yeni bir klasör oluşturulur. Hedef sürücü kaynaktan farklı olmalıdır.')}
           </p>
         </article>
       </div>
@@ -298,14 +324,14 @@ export default function MigratorSection() {
           disabled={!desktopAvailable || !canStart || loadingDrives}
           onClick={() => void handleMigrate()}
         >
-          {busy ? 'Taşınıyor…' : 'Taşımayı Başlat'}
+          {busy ? t('Taşınıyor…') : t('Taşımayı Başlat')}
         </button>
         {busy && (
           <button
             className="button-secondary"
             onClick={() => void handleCancelMigration()}
           >
-            Taşımayı İptal Et
+            {t('Taşımayı İptal Et')}
           </button>
         )}
         <button
@@ -313,10 +339,10 @@ export default function MigratorSection() {
           disabled={!desktopAvailable || busy || !sourcePath || !targetDirectory}
           onClick={() => void handleRecoverMigration()}
         >
-          Kesintili Taşımayı Kurtar
+          {t('Kesintili Taşımayı Kurtar')}
         </button>
         <span className="text-sm text-muted">
-          {isActive ? progress.message : 'Kaynak dosyalar kopyalanır, SHA-256 ile doğrulanır.'}
+          {isActive ? progress.message : t('Kaynak dosyalar kopyalanır, SHA-256 ile doğrulanır.')}
         </span>
       </div>
 
@@ -333,7 +359,7 @@ export default function MigratorSection() {
             className="migrator-progress w-full"
             max={100}
             value={progress.progress}
-            aria-label="Taşıma ilerlemesi"
+            aria-label={t('Taşıma ilerlemesi')}
           />
           {progress.currentPath && (
             <p className="mt-3 break-all text-xs text-muted">{progress.currentPath}</p>
@@ -343,7 +369,7 @@ export default function MigratorSection() {
 
       {result?.status === 'completed' && (
         <div className="mt-5 rounded-xl border border-accent/20 bg-accent/5 px-4 py-3 text-sm text-accent">
-          Taşıma tamamlandı. Eski konumdan uygulamalar aynı şekilde açılmaya devam edecek.
+          {t('Taşıma tamamlandı. Eski konumdan uygulamalar aynı şekilde açılmaya devam edecek.')}
           {result.warning && <p className="mt-2 whitespace-pre-wrap text-yellow-200">{result.warning}</p>}
         </div>
       )}
@@ -353,13 +379,12 @@ export default function MigratorSection() {
           className="mt-5 whitespace-pre-wrap rounded-xl border border-red-400/20 bg-red-400/5 px-4 py-3 text-sm text-red-300"
           role="alert"
         >
-          {error}
+          <ReportableError message={error} />
         </div>
       )}
 
       <footer className="mt-8 border-t border-white/10 pt-5 text-xs leading-5 text-muted">
-        Taşıma başlamadan önce dosyalar kontrol edilir. Bir sorun olursa orijinal klasör korunmaya
-        çalışılır. İşlem sırasında uygulamayı kapatmamanız önerilir.
+        {t('Taşıma başlamadan önce dosyalar kontrol edilir. Bir sorun olursa orijinal klasör korunmaya çalışılır. İşlem sırasında uygulamayı kapatmamanız önerilir.')}
       </footer>
     </section>
   )

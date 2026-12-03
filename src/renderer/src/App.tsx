@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   DiskStorageLocation,
   DiskStorageResult,
@@ -6,8 +6,11 @@ import type {
   StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { TempCleanResult } from '../../shared/quick-cleaner'
+import type { UpdateStatus } from '../../shared/auto-updater'
+import type { NativeContextMenuAction } from '../../shared/native-context-menu'
 import { DEFAULT_APP_SETTINGS, type AppSettings } from '../../shared/app-settings'
 import DiskStorageAnalyzerView from './DiskStorageAnalyzerView'
+import AutoUpdateWidget from './AutoUpdateWidget'
 import {
   clearDiskStorageCache,
   estimateDiskStorageCacheBytes,
@@ -59,10 +62,11 @@ function formatBytes(bytes: number, unit: AppSettings['displaySizeUnit'] = 'auto
 }
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Beklenmeyen bir hata oluştu.'
+  return error instanceof Error ? error.message : t('Beklenmeyen bir hata oluştu.')
 }
 
 export default function App() {
+  const { setLocale } = useI18n()
   const desktopAvailable =
     typeof window !== 'undefined' &&
     typeof window.diskStorageAnalyzer?.listLocations === 'function' &&
@@ -72,6 +76,7 @@ export default function App() {
   const [selectedDisk, setSelectedDisk] = useState('')
   const [scanTrigger, setScanTrigger] = useState(0)
   const [scanBusy, setScanBusy] = useState(false)
+  const [preparingResults, setPreparingResults] = useState(false)
   const [dashboardResult, setDashboardResult] = useState<DiskStorageResult | null>(null)
   const [cachedSnapshot, setCachedSnapshot] = useState<CachedDiskSnapshot | null>(null)
   const [quickActionBusy, setQuickActionBusy] = useState(false)
@@ -131,10 +136,10 @@ export default function App() {
       setQuarantineCount(summary.records.length)
       setQuarantineBytes(summary.totalBytes)
       setError((current) =>
-        current.startsWith('Karantina özeti yüklenemedi:') ? '' : current
+        current.startsWith(t('Karantina özeti yüklenemedi:')) ? '' : current
       )
     } catch (cause) {
-      setError(`Karantina özeti yüklenemedi: ${getErrorMessage(cause)}`)
+      setError(t('Karantina özeti yüklenemedi: {error}', { error: getErrorMessage(cause) }))
     }
   }, [])
 
@@ -143,7 +148,7 @@ export default function App() {
     void window.appSettings.get().then((value) => {
       if (active) setSettings(value)
     }).catch((cause: unknown) => {
-      if (active) setError(`Ayarlar yüklenemedi: ${getErrorMessage(cause)}`)
+      if (active) setError(t('Ayarlar yüklenemedi: {error}', { error: getErrorMessage(cause) }))
     })
     return () => {
       active = false
@@ -215,7 +220,7 @@ export default function App() {
             : availableLocations[0]?.path ?? ''
         )
       } catch (cause) {
-        if (active) setError(`Disk listesi yüklenemedi: ${getErrorMessage(cause)}`)
+        if (active) setError(t('Disk listesi yüklenemedi: {error}', { error: getErrorMessage(cause) }))
       }
     }
     void loadLocations()
@@ -241,7 +246,10 @@ export default function App() {
       try {
         const snapshot = await loadDiskStorageSnapshot(cacheKey)
         if (!active) return
-        if (snapshot?.result.rootPath === selectedDisk) {
+        if (
+          snapshot?.result.rootPath === selectedDisk &&
+          snapshot.result.inventoryClassificationVersion === 2
+        ) {
           setCachedSnapshot(snapshot)
           setDashboardResult(snapshot.result)
           return
@@ -254,7 +262,11 @@ export default function App() {
         const raw = window.localStorage.getItem(cacheKey)
         if (!raw) return
         const snapshot = JSON.parse(raw) as CachedDiskSnapshot
-        if (snapshot.result.rootPath !== selectedDisk || !active) return
+        if (
+          snapshot.result.rootPath !== selectedDisk ||
+          snapshot.result.inventoryClassificationVersion !== 2 ||
+          !active
+        ) return
         setCachedSnapshot(null)
         setCachedSnapshot(snapshot)
         setDashboardResult(snapshot.result)
@@ -291,7 +303,8 @@ export default function App() {
   const handleScanResult = useCallback((
     result: DiskStorageResult | null,
     fileSummaries?: StorageCategoryFileSummaries,
-    modFolders?: DiskStorageScanSummary['modFolders']
+    modFolders?: DiskStorageScanSummary['modFolders'],
+    isStale = false
   ) => {
     setDashboardResult(result)
     if (!result) {
@@ -299,12 +312,28 @@ export default function App() {
       setCachedSnapshot(null)
       return
     }
+    if (isStale) {
+      const snapshot =
+        cachedSnapshot?.result.rootPath === result.rootPath
+          ? { ...cachedSnapshot, result, isStale: true }
+          : null
+      if (snapshot) {
+        setCachedSnapshot(snapshot)
+        void saveDiskStorageSnapshot(getDiskCacheKey(result.rootPath), snapshot).catch(
+          (error: unknown) => {
+            console.warn('Yerel disk tarama sonucu önbelleğe kaydedilemedi.', error)
+          }
+        )
+      }
+      return
+    }
     if (fileSummaries && modFolders) {
       const snapshot: CachedDiskSnapshot = {
         result,
         fileSummaries,
         modFolders,
-        cachedAt: Date.now()
+        cachedAt: Date.now(),
+        isStale: false
       }
       setCachedSnapshot(snapshot)
       void saveDiskStorageSnapshot(getDiskCacheKey(result.rootPath), snapshot).catch(
@@ -313,11 +342,17 @@ export default function App() {
         }
       )
     }
-  }, [])
+  }, [cachedSnapshot])
 
   const handleScanBusy = useCallback((busy: boolean) => setScanBusy(busy), [])
+  const handlePreparingResults = useCallback(
+    (preparing: boolean) => setPreparingResults(preparing),
+    []
+  )
 
   async function handleTempCleanup() {
+    const activityId = 'temporary-cleanup'
+    startActivity(activityId, t('Geçici dosyalar temizleniyor…'))
     setQuickActionBusy(true)
     setError('')
     setMessage('')
@@ -326,34 +361,59 @@ export default function App() {
       const result: TempCleanResult = await window.quickCleaner.cleanTemp(scan.scanId)
       if (result.undoId) announceQuarantineChanged()
       setTempUndoId(result.undoId ?? null)
+      if (result.deletedFiles > 0) {
+        const toast =
+          result.undoId
+            ? t('{count} öğe karantinaya alındı ({size})', {
+                count: result.deletedFiles,
+                size: formatBytes(result.deletedBytes)
+              })
+            : t('{count} öğe silindi ({size})', {
+                count: result.deletedFiles,
+                size: formatBytes(result.deletedBytes)
+              })
+        announceToast(toast)
+      }
       setMessage(
         result.status === 'cancelled'
-          ? 'Temp temizliği iptal edildi.'
-          : `${result.deletedFiles} geçici dosya temizlendi · ${formatBytes(result.deletedBytes)}`
+          ? t('Temp temizliği iptal edildi.')
+          : t('{count} temporary files cleaned · {size}', {
+              count: result.deletedFiles,
+              size: formatBytes(result.deletedBytes)
+            })
       )
     } catch (cause) {
       setError(getErrorMessage(cause))
+      announceToast(t('Hata: {error}', { error: getErrorMessage(cause) }), 'error')
     } finally {
+      endActivity(activityId)
       setQuickActionBusy(false)
     }
   }
 
   async function handleRecycleBin() {
+    const activityId = 'recycle-bin-cleanup'
+    startActivity(activityId, t('Çöp Kutusu boşaltılıyor…'))
     setQuickActionBusy(true)
     setError('')
     setMessage('')
     try {
       const result = await window.quickCleaner.emptyRecycleBin()
-      setMessage(result === 'completed' ? 'Çöp Kutusu boşaltıldı.' : 'İşlem iptal edildi.')
+      if (result === 'completed') announceToast(t('Çöp Kutusu boşaltıldı.'))
+      setMessage(result === 'completed' ? t('Çöp Kutusu boşaltıldı.') : t('İşlem iptal edildi.'))
     } catch (cause) {
       setError(getErrorMessage(cause))
+      announceToast(t('Hata: {error}', { error: getErrorMessage(cause) }), 'error')
     } finally {
+      endActivity(activityId)
       setQuickActionBusy(false)
     }
   }
 
   async function handleUndoTempCleanup() {
     if (!tempUndoId) return
+    const activityId = 'temporary-cleanup-restore'
+    startActivity(activityId, t('Geri yükleniyor…'))
     setQuickActionBusy(true)
     setError('')
     setMessage('')
@@ -362,13 +422,15 @@ export default function App() {
       announceQuarantineChanged()
       setTempUndoId(null)
       setMessage(
-        `${result.restoredFiles ?? 0} dosya geri alındı.${
-          result.skippedFiles > 0 ? ` ${result.skippedFiles} dosya geri alınamadı.` : ''
-        }`
+        t('{count} files restored.', { count: result.restoredFiles ?? 0 }) +
+          (result.skippedFiles > 0
+            ? ` ${t('{count} files could not be restored.', { count: result.skippedFiles })}`
+            : '')
       )
     } catch (cause) {
       setError(getErrorMessage(cause))
     } finally {
+      endActivity(activityId)
       setQuickActionBusy(false)
     }
   }
@@ -379,17 +441,79 @@ export default function App() {
     if (nextPage !== 'dashboard') setScanTrigger(0)
   }
 
+  function handleOverviewApplicationContextAction(
+    appId: string,
+    action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
+  ) {
+    setPendingApplicationContextAction({
+      requestId: ++contextActionSequence.current,
+      appId,
+      action
+    })
+    navigate('uninstaller')
+  }
+
+  function handleApplicationContextActionHandled(requestId: number) {
+    setPendingApplicationContextAction((current) =>
+      current?.requestId === requestId ? null : current
+    )
+  }
+
   async function updateSettings(nextSettings: AppSettings) {
     setSettingsBusy(true)
     setError('')
     try {
       const saved = await window.appSettings.update(nextSettings)
       setSettings(saved)
-      setMessage('Ayarlar kaydedildi.')
+      setMessage(t('Ayarlar kaydedildi.'))
     } catch (cause) {
-      setError(`Ayarlar kaydedilemedi: ${getErrorMessage(cause)}`)
+      setError(t('Ayarlar kaydedilemedi: {error}', { error: getErrorMessage(cause) }))
     } finally {
       setSettingsBusy(false)
+    }
+  }
+
+  async function checkForUpdates() {
+    try {
+      await window.autoUpdater?.checkNow()
+    } catch {
+      setError(t('Güncellemeler denetlenemedi. Ağ bağlantınızı kontrol edip yeniden deneyin.'))
+    }
+  }
+
+  async function downloadUpdate() {
+    startActivity('update-download', t('Güncelleme indiriliyor: {percent}%', { percent: 0 }))
+    try {
+      await window.autoUpdater?.download()
+    } catch {
+      endActivity('update-download')
+      setError(t('Güncelleme indirilemedi; otomatik olarak yeniden denenecek.'))
+    } finally {
+      try {
+        const status = await window.autoUpdater?.getStatus()
+        if (status?.phase === 'downloading' || status?.phase === 'retrying') {
+          updateActivity(
+            'update-download',
+            status.phase === 'retrying'
+              ? t('İndirme yeniden denenecek.')
+              : t('Güncelleme indiriliyor: {percent}%', {
+                  percent: Math.floor(status.percent ?? 0)
+                })
+          )
+        } else {
+          endActivity('update-download')
+        }
+      } catch {
+        endActivity('update-download')
+      }
+    }
+  }
+
+  async function installUpdate() {
+    try {
+      await window.autoUpdater?.install()
+    } catch {
+      setError(t('Kurulum için devam eden tarama veya taşımanın bitmesini bekleyin.'))
     }
   }
 
@@ -402,17 +526,18 @@ export default function App() {
       setCachedSnapshot(null)
       setDashboardResult(null)
       setCacheBytes(await estimateDiskStorageCacheBytes())
-      setMessage('Disk tarama önbelleği temizlendi.')
+      setMessage(t('Disk tarama önbelleği temizlendi.'))
     } catch (cause) {
-      setError(`Tarama önbelleği temizlenemedi: ${getErrorMessage(cause)}`)
+      setError(t('Tarama önbelleği temizlenemedi: {error}', { error: getErrorMessage(cause) }))
     } finally {
       setSettingsBusy(false)
     }
   }
 
   return (
+    <>
     <main className="app-shell min-h-screen text-ink">
-      <div className="app-content mx-auto w-full px-6 py-6">
+      <div className="app-content mx-auto w-full px-6 pb-24 pt-6">
         <header className="dashboard-header mb-4">
           <div className="header-primary-row flex min-w-0 items-center gap-4">
             <button className="brand-title" onClick={() => navigate('dashboard')}>
@@ -420,7 +545,7 @@ export default function App() {
             </button>
             <div className="header-divider" />
             <label className="sr-only" htmlFor="header-disk-select">
-              Disk seçin
+              {t('Disk seçin')}
             </label>
             <select
               id="header-disk-select"
@@ -437,7 +562,7 @@ export default function App() {
             >
               {locations.length === 0 ? (
                 <option value="">
-                  {desktopAvailable ? 'Diskler aranıyor…' : 'Masaüstü uygulaması'}
+                  {desktopAvailable ? t('Diskler aranıyor…') : t('Masaüstü uygulaması')}
                 </option>
               ) : (
                 locations.map((location) => (
@@ -456,12 +581,20 @@ export default function App() {
                 setScanTrigger((current) => current + 1)
               }}
             >
-              {scanBusy ? 'Taranıyor…' : dashboardResult ? 'Yeniden Tara' : 'Taramayı Başlat'}
+              {scanBusy ? t('Taranıyor…') : dashboardResult ? t('Yeniden Tara') : t('Taramayı Başlat')}
             </button>
-            {scanBusy && <span className="header-scan-indicator">Taranıyor</span>}
+            {scanBusy && !preparingResults && (
+              <span className="header-scan-indicator">{t('Taranıyor')}</span>
+            )}
+            {preparingResults && (
+              <span className="header-preparing-indicator" role="status" aria-live="polite">
+                <span className="loading-spinner" aria-hidden="true" />
+                {t('Sonuçlar hazırlanıyor…')}
+              </span>
+            )}
             {!scanBusy && dashboardResult && (
               <span className="header-scan-summary">
-                {dashboardResult.fileCount.toLocaleString('tr-TR')} dosya
+                {dashboardResult.fileCount.toLocaleString(getIntlLocale())} {t('dosya')}
               </span>
             )}
             <a
@@ -470,15 +603,20 @@ export default function App() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              →🎁Destek Olmak İçin Tıklayınız🎁←
+              {t('→🎁Destek Olmak İçin Tıklayınız🎁←')}
             </a>
+            <AutoUpdateWidget
+              status={updateStatus}
+              onDownload={() => void downloadUpdate()}
+              onInstall={() => void installUpdate()}
+            />
           </div>
 
           <div className="header-actions">
             {selectedLocation?.totalBytes ? (
               <div className="header-storage">
                 <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="text-muted">Kullanılan alan</span>
+                  <span className="text-muted">{t('Kullanılan alan')}</span>
                   <span className="font-semibold text-ink">
                           {usedPercent.toFixed(0)}% · {formatBytes(usedBytes, settings.displaySizeUnit)}
                   </span>
@@ -487,7 +625,7 @@ export default function App() {
                   <div className="header-storage-fill" style={{ width: `${usedPercent}%` }} />
                 </div>
                 <p className="mt-1 text-right text-[10px] text-muted">
-                  {formatBytes(selectedLocation.freeBytes ?? 0, settings.displaySizeUnit)} boş
+                  {t('{size} boş', { size: formatBytes(selectedLocation.freeBytes ?? 0, settings.displaySizeUnit) })}
                 </p>
               </div>
             ) : null}
@@ -496,25 +634,25 @@ export default function App() {
               disabled={!desktopAvailable || quickActionBusy}
               onClick={() => void handleTempCleanup()}
             >
-              {quickActionBusy ? 'İşleniyor…' : 'Geçici Dosyaları Temizle'}
+              {quickActionBusy ? t('İşleniyor…') : t('Geçici Dosyaları Temizle')}
             </button>
             <button
               className="button-secondary quick-action"
               disabled={!desktopAvailable || quickActionBusy}
               onClick={() => void handleRecycleBin()}
             >
-              Çöp Kutusunu Boşalt
+              {t('Çöp Kutusunu Boşalt')}
             </button>
           </div>
         </header>
 
-        <nav className="top-navigation mb-6" aria-label="Ana gezinme">
+        <nav className="top-navigation mb-6" aria-label={t('Ana gezinme')}>
           {([
-            ['dashboard', 'Genel Bakış / Disk Analizi'],
-            ['uninstaller', 'Uygulama Kaldırıcı'],
-            ['quarantine', 'Karantina / Geri Alma'],
-            ['migrator', 'Disk Taşıma'],
-            ['settings', 'Ayarlar']
+            ['dashboard', t('Genel Bakış / Disk Analizi')],
+            ['uninstaller', t('Uygulama Kaldırıcı')],
+            ['quarantine', t('Karantina / Geri Alma')],
+            ['migrator', t('Disk Taşıma')],
+            ['settings', t('Ayarlar')]
           ] as const).map(([target, label]) => (
             <button
               key={target}
@@ -524,10 +662,11 @@ export default function App() {
               aria-current={page === target ? 'page' : undefined}
               aria-label={
                 target === 'quarantine' && quarantineCount > 0
-                  ? `${label}: ${quarantineCount} kayıt, ${formatQuarantineBytes(
-                      quarantineBytes,
-                      settings.displaySizeUnit
-                    )}`
+                  ? t('{label}: {count} records, {size}', {
+                      label,
+                      count: quarantineCount,
+                      size: formatQuarantineBytes(quarantineBytes, settings.displaySizeUnit)
+                    })
                   : label
               }
               onClick={() => navigate(target)}
@@ -544,26 +683,26 @@ export default function App() {
             </button>
           ))}
           <div className="ml-auto flex shrink-0 items-center gap-3 pl-2">
-            <span className="nav-developer-credit">Developed by Hecapra</span>
+            <span className="nav-developer-credit">{t('Developed by Onoz12')}</span>
             <a
               className="header-github-link"
               href={GITHUB_URL}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="GitHub: github/discans"
+              aria-label={t('GitHub: Onoz12/Discans')}
             >
               <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 fill-current">
                 <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.1c-3.1.68-3.76-1.32-3.76-1.32-.5-1.3-1.24-1.65-1.24-1.65-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 .1.75 2.67 3.64 1.9.1-.73.39-1.22.7-1.5-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.16-3-.12-.28-.5-1.42.11-2.96 0 0 .95-.3 3.06 1.15a10.64 10.64 0 0 1 5.57 0c2.12-1.45 3.06-1.15 3.06-1.15.61 1.54.23 2.68.11 2.96.72.78 1.16 1.78 1.16 3 0 4.29-2.62 5.24-5.11 5.51.4.35.75 1.02.75 2.06v3.05c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
               </svg>
-              github/discans
+              Onoz12/Discans
             </a>
           </div>
         </nav>
 
         {error && (
           <div className="mb-4 flex items-start justify-between gap-4 rounded-xl border border-red-400/20 bg-red-400/5 px-4 py-3 text-sm text-red-300" role="alert">
-            <span>{error}</span>
-            <button aria-label="Uyarıyı kapat" onClick={() => setError('')}>×</button>
+            <ReportableError message={error} />
+            <button aria-label={t('Uyarıyı kapat')} onClick={() => setError('')}>×</button>
           </div>
         )}
         {message && (
@@ -582,7 +721,7 @@ export default function App() {
         )}
 
         {page === 'dashboard' ? (
-          <ModuleErrorBoundary key="dashboard" moduleName="Ana Sayfa">
+          <ModuleErrorBoundary key="dashboard"           moduleName={t('Ana Sayfa')}>
             <DiskStorageAnalyzerView
               selectedPath={selectedDisk}
               scanTrigger={scanTrigger}
@@ -590,34 +729,52 @@ export default function App() {
               settings={settings}
               onResult={handleScanResult}
               onBusyChange={handleScanBusy}
+              onPreparingChange={handlePreparingResults}
+              onSettingsChange={(nextSettings) => void updateSettings(nextSettings)}
+              onApplicationMenuAction={handleOverviewApplicationContextAction}
             />
           </ModuleErrorBoundary>
         ) : page === 'uninstaller' ? (
-          <ModuleErrorBoundary key="uninstaller" moduleName="Uygulama Kaldırıcı">
+          <ModuleErrorBoundary key="uninstaller" moduleName={t('Uygulama Kaldırıcı')}>
             <UninstallerSection
               defaultScanDepth={settings.defaultLeftoverScanDepth}
-              preferQuarantine={settings.preferQuarantine}
               sizeUnit={settings.displaySizeUnit}
+              sortOrder={settings.listSortOrder}
+              contextMenuAction={pendingApplicationContextAction}
+              onContextMenuActionHandled={handleApplicationContextActionHandled}
+              onSortOrderChange={(listSortOrder) =>
+                void updateSettings({ ...settings, listSortOrder })
+              }
             />
           </ModuleErrorBoundary>
         ) : page === 'quarantine' ? (
-          <ModuleErrorBoundary key="quarantine" moduleName="Karantina">
+          <ModuleErrorBoundary key="quarantine" moduleName={t('Karantina')}>
             <QuarantineSection
               retentionDays={settings.quarantineRetentionDays}
               sizeUnit={settings.displaySizeUnit}
             />
           </ModuleErrorBoundary>
         ) : page === 'migrator' ? (
-          <ModuleErrorBoundary key="migrator" moduleName="Disk Migrator">
+          <ModuleErrorBoundary key="migrator" moduleName={t('Disk Migrator')}>
             <MigratorSection />
           </ModuleErrorBoundary>
         ) : (
           <SettingsSection
             settings={settings}
             cacheBytes={cacheBytes}
+            cacheLoading={cacheLoading}
             busy={settingsBusy}
+            updateStatus={updateStatus}
+            onLanguageChange={(locale) => {
+              try {
+                setLocale(locale)
+              } catch (cause) {
+                setError(t('Dil tercihi kaydedilemedi: {error}', { error: getErrorMessage(cause) }))
+              }
+            }}
             onUpdate={(nextSettings) => void updateSettings(nextSettings)}
             onClearCache={() => void handleClearScanCache()}
+            onCheckUpdates={() => void checkForUpdates()}
           />
         )}
       </div>

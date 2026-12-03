@@ -54,6 +54,12 @@ export interface DeepCleanScanResult {
   depth: LeftoverScanDepth
 }
 
+export interface LeftoverScanProgress {
+  stage: 'verifying' | 'directories' | 'sizing' | 'done'
+  scannedEntries: number
+  currentPath: string
+}
+
 export interface DeepCleanResult {
   removedCount: number
   skippedCount: number
@@ -67,14 +73,22 @@ export interface UninstallerApi {
   openInstallLocation(appId: string): Promise<void>
   getApplicationIcon(appId: string): Promise<string | null>
   launchUninstaller(appId: string): Promise<{
-    status: 'launched' | 'cancelled'
+    status: 'removed' | 'still-registered' | 'cancelled'
     registryBackupCreated: boolean
   }>
-  scanLeftovers(appId: string, depth?: LeftoverScanDepth): Promise<DeepCleanScanResult>
-  onUninstallComplete(callback: (appId: string) => void): () => void
+  scanLeftovers(
+    appId: string,
+    depth: LeftoverScanDepth | undefined,
+    requestId: string
+  ): Promise<DeepCleanScanResult>
+  cancelLeftoverScan(requestId: string): Promise<void>
+  onLeftoverScanProgress(
+    callback: (requestId: string, progress: LeftoverScanProgress) => void
+  ): () => void
   cleanLeftovers(scanId: string, candidateIds: string[]): Promise<DeepCleanResult>
   undoCleanup(undoId: string): Promise<DeepCleanResult>
-  scanOrphans(): Promise<OrphanScanResult>
+  scanOrphans(requestId: string): Promise<OrphanScanResult>
+  cancelOrphanScan(requestId: string): Promise<void>
   cleanOrphans(scanId: string, candidateIds: string[]): Promise<OrphanCleanResult>
   undoOrphanCleanup(undoId: string): Promise<OrphanCleanResult>
 }

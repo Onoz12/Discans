@@ -5,7 +5,7 @@ import type {
   DiskStorageNodeRecord,
   DiskStorageProgress
 } from '../shared/disk-storage-analyzer'
-import type { UninstallerApi } from '../shared/uninstaller'
+import type { LeftoverScanProgress, UninstallerApi } from '../shared/uninstaller'
 import type { MigratorApi, MigrationProgress } from '../shared/migrator'
 import type { AppSettingsApi } from '../shared/app-settings'
 import type { FeedbackApi } from '../shared/feedback'
@@ -24,10 +24,12 @@ contextBridge.exposeInMainWorld('quickCleaner', quickCleanerApi)
 const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   listLocations: () => ipcRenderer.invoke('disk-storage-analyzer:list-locations'),
   chooseFolder: () => ipcRenderer.invoke('disk-storage-analyzer:choose-folder'),
-  openInExplorer: (itemPath) =>
-    ipcRenderer.invoke('disk-storage-analyzer:open-in-explorer', itemPath),
-  removeCategoryItem: (itemPath) =>
-    ipcRenderer.invoke('disk-storage-analyzer:remove-category-item', itemPath),
+  openInExplorer: (target) =>
+    ipcRenderer.invoke('disk-storage-analyzer:open-in-explorer', target),
+  quarantineLargeFile: (target) =>
+    ipcRenderer.invoke('disk-storage-analyzer:quarantine-large-file', target),
+  removeCategoryItem: (target, action, labels) =>
+    ipcRenderer.invoke('disk-storage-analyzer:remove-category-item', target, action, labels),
   scan: (folderPath) => ipcRenderer.invoke('disk-storage-analyzer:scan', folderPath),
   getResultChunk: (scanId, offset, limit): Promise<DiskStorageNodeRecord[]> =>
     ipcRenderer.invoke('disk-storage-analyzer:get-result-chunk', scanId, offset, limit),
@@ -52,17 +54,24 @@ const uninstallerApi: UninstallerApi = {
   getApplicationIcon: (appId) =>
     ipcRenderer.invoke('uninstaller:get-icon', appId),
   launchUninstaller: (appId) => ipcRenderer.invoke('uninstaller:launch', appId),
-  scanLeftovers: (appId, depth) =>
-    ipcRenderer.invoke('uninstaller:scan-leftovers', appId, depth),
-  onUninstallComplete: (callback) => {
-    const listener = (_event: Electron.IpcRendererEvent, appId: string) => callback(appId)
-    ipcRenderer.on('uninstaller:completed', listener)
-    return () => ipcRenderer.removeListener('uninstaller:completed', listener)
+  scanLeftovers: (appId, depth, requestId) =>
+    ipcRenderer.invoke('uninstaller:scan-leftovers', appId, depth, requestId),
+  cancelLeftoverScan: (requestId) =>
+    ipcRenderer.invoke('uninstaller:cancel-leftover-scan', requestId),
+  onLeftoverScanProgress: (callback) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: { requestId: string; progress: LeftoverScanProgress }
+    ) => callback(payload.requestId, payload.progress)
+    ipcRenderer.on('uninstaller:leftover-scan-progress', listener)
+    return () => ipcRenderer.removeListener('uninstaller:leftover-scan-progress', listener)
   },
   cleanLeftovers: (scanId, candidateIds) =>
     ipcRenderer.invoke('uninstaller:clean-leftovers', scanId, candidateIds),
   undoCleanup: (undoId) => ipcRenderer.invoke('uninstaller:undo-cleanup', undoId),
-  scanOrphans: () => ipcRenderer.invoke('uninstaller:scan-orphans'),
+  scanOrphans: (requestId) => ipcRenderer.invoke('uninstaller:scan-orphans', requestId),
+  cancelOrphanScan: (requestId) =>
+    ipcRenderer.invoke('uninstaller:cancel-orphan-scan', requestId),
   cleanOrphans: (scanId, candidateIds) =>
     ipcRenderer.invoke('uninstaller:clean-orphans', scanId, candidateIds),
   undoOrphanCleanup: (undoId) =>

@@ -9,7 +9,9 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "test:e2e": "npm run build && node e2e/uninstaller.e2e.mjs",
     "preview": "electron-vite preview",
     "test": "npm run check:i18n && node --experimental-strip-types --test \"src/**/*.test.ts\"",
     "check:i18n": "node --experimental-strip-types scripts/check-i18n.ts",
@@ -18,17 +20,20 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-window": "^1.8.11"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
+    "@types/react-window": "^1.8.8",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "electron": "^45.2.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",
+    "playwright": "^1.65.2",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",

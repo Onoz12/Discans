@@ -11,10 +11,16 @@ import {
   scanDiskStorage
 } from './disk-storage-analyzer.ts'
 import {
-  normalizeCategoryPath,
-  shouldListCategoryStorageNode
+  classifyStorageFile,
+  classifyStorageInventory,
+  filterLargeFiles,
+  removeDiskStoragePathLocally,
+  type DiskStorageResult,
+  type DiskStorageNode
 } from '../shared/disk-storage-analyzer.ts'
+import type { InstalledApplication } from '../shared/uninstaller.ts'
 import { classifyInstalledSoftware } from './uninstaller-registry.ts'
+import { classifyStorageInWorker } from './storage-classification.ts'
 
 test('permission and disappearing-entry errors are skipped during traversal', () => {
   for (const code of ['EPERM', 'EACCES', 'ENOENT', 'ENOTDIR', 'EBUSY', 'EINVAL']) {
@@ -29,6 +35,7 @@ test('system cache and protected directories are excluded only at system locatio
   assert.equal(isExcludedSystemDirectory('C:\\', 'System Volume Information'), true)
   assert.equal(isExcludedSystemDirectory('C:\\', '$Recycle.Bin'), true)
   assert.equal(isExcludedSystemDirectory('C:\\', 'Config.Msi'), true)
+  assert.equal(isExcludedSystemDirectory('C:\\', '.discans-quarantine'), true)
   assert.equal(isExcludedSystemDirectory('C:\\Windows', 'WinSxS'), true)
   assert.equal(isExcludedSystemDirectory('C:\\Games', '$Recycle.Bin'), false)
   assert.equal(isExcludedSystemDirectory('C:\\Windows', 'System32'), false)
@@ -164,10 +171,12 @@ test('scanDiskStorage supports cancel and pause controls', async () => {
 
 test('classifyInstalledSoftware groups registry entries into requested categories', () => {
   assert.equal(classifyInstalledSoftware('Example Game', 'Example Studio', 'D:\\Games\\Example'), 'game')
-  assert.equal(classifyInstalledSoftware('Mod Manager', 'Example', 'C:\\Tools\\Mod Manager'), 'mod')
+  assert.equal(classifyInstalledSoftware('Blitz', 'Example', 'C:\\Tools\\Blitz'), 'mod')
   assert.equal(classifyInstalledSoftware('Microsoft Runtime', 'Microsoft Corporation', ''), 'microsoft')
   assert.equal(classifyInstalledSoftware('Riot Client', 'Riot Games', 'C:\\Riot Games'), 'game')
   assert.equal(classifyInstalledSoftware('Desktop Editor', 'Example Inc.', 'C:\\Apps\\Editor'), 'desktop-application')
+  assert.equal(classifyInstalledSoftware('Discord', 'Discord Inc.', 'C:\\Program Files\\Discord'), 'desktop-application')
+  assert.equal(classifyInstalledSoftware('Intel Graphics Driver', 'Intel Corporation', 'C:\\Program Files\\Intel Corporation'), 'desktop-application')
 })
 
 test('listDiskStorageLocations returns usable disk locations with capacity data', async () => {
@@ -247,141 +256,316 @@ test('scanDiskStorage reports live file, byte, and path progress', async () => {
   }
 })
 
-test('classifyStoragePath recognizes games, apps, Microsoft files, mods, documents, and media', () => {
+test('classifyStoragePath does not infer applications from paths or executable extensions', () => {
   assert.equal(
     classifyStoragePath('D:\\SteamLibrary\\steamapps\\common\\Example\\game.exe'),
-    'game'
+    'other'
   )
-  assert.equal(classifyStoragePath('C:\\Program Files\\Example\\uninstall.exe'), 'application')
-  assert.equal(classifyStoragePath('C:\\Windows\\System32\\kernel.dll'), 'microsoft')
-  assert.equal(classifyStoragePath('C:\\Riot Games\\League of Legends\\Game.exe'), 'game')
-  assert.equal(classifyStoragePath('D:\\Games\\Example\\Mods\\Turkish Patch\\yama.txt'), 'mod-tool')
+  assert.equal(classifyStoragePath('C:\\Program Files\\Example\\uninstall.exe'), 'other')
+  assert.equal(classifyStoragePath('C:\\Windows\\System32\\kernel.dll'), 'other')
+  assert.equal(classifyStoragePath('C:\\Riot Games\\League of Legends\\Game.exe'), 'other')
+  assert.equal(classifyStoragePath('D:\\Games\\Example\\Mods\\Turkish Patch\\yama.txt'), 'document')
   assert.equal(classifyStoragePath('C:\\Users\\User\\Documents\\report.pdf'), 'document')
   assert.equal(classifyStoragePath('C:\\Users\\User\\Pictures\\photo.jpg'), 'media')
 })
 
-test('category storage filters hide game infrastructure and show meaningful install folders', () => {
-  const installedGamePaths = new Set([
-    normalizeCategoryPath('D:\\SteamLibrary\\steamapps\\common\\Counter-Strike 2')
-  ])
-  const noModPaths = new Set<string>()
-  const directory = (name: string, parent: string): Parameters<typeof shouldListCategoryStorageNode>[1] => ({
+function makeInstalledApplication(
+  overrides: Partial<InstalledApplication> & Pick<InstalledApplication, 'id' | 'name'>
+): InstalledApplication {
+  return {
+    publisher: '',
+    version: '',
+    installLocation: '',
+    uninstallCommand: '',
+    sizeBytes: null,
+    kind: 'application',
+    category: 'desktop-application',
+    source: 'registry',
+    installationState: 'installed',
+    ...overrides,
+    id: overrides.id,
+    name: overrides.name
+  }
+}
+
+function makeFile(
+  name: string,
+  path: string,
+  sizeBytes: number,
+  modifiedAt = 1
+): DiskStorageNode {
+  return {
     name,
-    path: `${parent}\\${name}`,
-    type: 'directory',
-    sizeBytes: 10,
-    allocatedSizeBytes: 10,
+    path,
+    type: 'file',
+    sizeBytes,
+    modifiedAt,
+    allocatedSizeBytes: sizeBytes,
     sparse: false,
     compressed: null,
     hardlink: false,
     fileCount: 1,
     folderCount: 0,
-    category: 'game',
+    category: 'other',
     children: []
-  })
+  }
+}
 
-  for (const name of [
-    'Program Files (x86)',
-    'Steam',
-    'steamapps',
-    'common',
-    'game',
-    'csgo',
-    'Riot Games'
-  ]) {
-    assert.equal(
-      shouldListCategoryStorageNode(
-        'game',
-        directory(name, 'D:\\SteamLibrary'),
-        installedGamePaths,
-        noModPaths
-      ),
-      false,
-      `${name} is infrastructure, not a game name`
-    )
+function makeDirectory(name: string, path: string, children: DiskStorageNode[]): DiskStorageNode {
+  return {
+    name,
+    path,
+    type: 'directory',
+    sizeBytes: children.reduce((sum, child) => sum + child.sizeBytes, 0),
+    allocatedSizeBytes: children.reduce((sum, child) => sum + child.allocatedSizeBytes, 0),
+    sparse: false,
+    compressed: null,
+    hardlink: false,
+    fileCount: children.reduce((sum, child) => sum + child.fileCount, 0),
+    folderCount: children.length,
+    category: 'other',
+    children
   }
-  assert.equal(
-    shouldListCategoryStorageNode(
-      'game',
-      directory('Counter-Strike 2', 'D:\\SteamLibrary\\steamapps\\common'),
-      installedGamePaths,
-      noModPaths
-    ),
-    true
-  )
-  assert.equal(
-    shouldListCategoryStorageNode(
-      'game',
-      directory('League of Legends', 'C:\\Riot Games'),
-      installedGamePaths,
-      noModPaths
-    ),
-    true
-  )
-  for (const name of ['pakchunk0-Windows.pak', 'level.wad']) {
-    assert.equal(
-      shouldListCategoryStorageNode(
-        'game',
-        {
-          ...directory(name, 'D:\\SteamLibrary\\steamapps\\common\\Counter-Strike 2'),
-          type: 'file'
-        },
-        installedGamePaths,
-        noModPaths
-      ),
-      false,
-      `${name} is raw game data, not a meaningful game entry`
-    )
-  }
+}
+
+test('inventory classification groups game assets and League AppData under the installed game', () => {
+  const league = makeInstalledApplication({
+    id: 'league',
+    name: 'League of Legends',
+    installLocation: 'C:\\Riot Games\\League of Legends',
+    kind: 'game',
+    category: 'game',
+    source: 'riot'
+  })
+  const gameAssets = makeDirectory('League of Legends', league.installLocation, [
+    makeFile('pakchunk1-WindowsClient.ucas', `${league.installLocation}\\pakchunk1-WindowsClient.ucas`, 20),
+    makeFile('content.vpk', `${league.installLocation}\\content.vpk`, 10)
+  ])
+  const leagueAppData = makeDirectory('League of Legends', 'C:\\Users\\User\\AppData\\Local\\League of Legends', [
+    makeFile('cache.bin', 'C:\\Users\\User\\AppData\\Local\\League of Legends\\cache.bin', 7)
+  ])
+  const classification = classifyStorageInventory([gameAssets, leagueAppData], [league])
+
+  assert.equal(classification.applicationSizes.league, 37)
+  assert.equal(classification.categoryBytes.game, 37)
+  assert.equal(classification.categoriesByPath.get(`${league.installLocation}\\pakchunk1-WindowsClient.ucas`), 'game')
+  assert.equal(classification.categoriesByPath.get(`${league.installLocation}\\content.vpk`), 'game')
+  assert.equal(classification.unknownFolders.length, 0)
 })
 
-test('category storage filters keep curated mod folders and limit app noise', () => {
-  const largeFile: Parameters<typeof shouldListCategoryStorageNode>[1] = {
-    name: 'runtime.dll',
-    path: 'C:\\Program Files\\Example\\runtime.dll',
-    type: 'file',
-    sizeBytes: 150 * 1024 * 1024,
-    allocatedSizeBytes: 150 * 1024 * 1024,
-    sparse: false,
-    compressed: null,
-    hardlink: false,
-    fileCount: 1,
-    folderCount: 0,
-    category: 'application',
-    children: []
-  }
-  const modFolder: Parameters<typeof shouldListCategoryStorageNode>[1] = {
-    ...largeFile,
-    name: 'Mods',
-    path: 'D:\\Games\\Example\\Mods',
-    type: 'directory',
-    category: 'mod-tool',
-    children: []
-  }
-  const curatedModPaths = new Set([normalizeCategoryPath(modFolder.path)])
-  const noGamePaths = new Set<string>()
+test('inventory classification excludes Intel folders and reports large unmatched folders as unknown', () => {
+  const intelFolder = makeDirectory('Intel Corporation', 'C:\\Program Files\\Intel Corporation', [
+    makeFile('cache.bin', 'C:\\Program Files\\Intel Corporation\\cache.bin', 1024 ** 3 + 1)
+  ])
+  const classification = classifyStorageInventory([intelFolder], [])
 
-  assert.equal(
-    shouldListCategoryStorageNode('mod-tool', modFolder, noGamePaths, curatedModPaths),
-    true
+  assert.notEqual(classification.categoriesByPath.get(intelFolder.path), 'game')
+  assert.equal(classification.unknownFolders.length, 1)
+  assert.equal(classification.unknownFolders[0].name, 'Intel Corporation')
+})
+
+test('inventory classification assigns Discord to applications', () => {
+  const discord = makeInstalledApplication({
+    id: 'discord',
+    name: 'Discord',
+    installLocation: 'C:\\Users\\User\\AppData\\Local\\Discord',
+    category: 'desktop-application'
+  })
+  const discordPath = `${discord.installLocation}\\app-1.0\\Discord.exe`
+  assert.deepEqual(classifyStorageFile(discordPath, 50, [discord]), {
+    category: 'application',
+    applicationId: 'discord'
+  })
+})
+
+test('local removal updates tree sizes, counts, and category totals without rescanning', () => {
+  const game = makeInstalledApplication({
+    id: 'brawlhalla',
+    name: 'Brawlhalla',
+    installLocation: 'C:\\Games\\Brawlhalla',
+    kind: 'game',
+    category: 'game',
+    source: 'steam'
+  })
+  const gameFolder = {
+    ...makeDirectory(game.name, game.installLocation, [
+      makeFile('game.exe', `${game.installLocation}\\game.exe`, 100)
+    ]),
+    folderCount: 0
+  }
+  const gamesFolder = {
+    ...makeDirectory('Games', 'C:\\Games', [gameFolder]),
+    folderCount: 1
+  }
+  const document = makeFile('notes.txt', 'C:\\Users\\User\\notes.txt', 50)
+  const children = [gamesFolder, document]
+  const classification = classifyStorageInventory(children, [game])
+  const result: DiskStorageResult = {
+    rootPath: 'C:\\',
+    totalBytes: 150,
+    allocatedTotalBytes: 150,
+    fileCount: 2,
+    folderCount: 2,
+    skippedCount: 0,
+    skippedItems: [],
+    truncated: false,
+    categoryBytes: classification.categoryBytes,
+    applicationSizes: classification.applicationSizes,
+    applicationAllocatedSizes: classification.applicationAllocatedSizes,
+    driveTotalBytes: null,
+    driveFreeBytes: null,
+    children
+  }
+
+  const update = removeDiskStoragePathLocally(result, game.installLocation, [game])
+
+  assert.ok(update)
+  assert.equal(update.result.children.length, 2)
+  assert.equal(update.result.children[0]?.path, gamesFolder.path)
+  assert.equal(update.result.children[0]?.sizeBytes, 0)
+  assert.equal(update.result.children[0]?.folderCount, 0)
+  assert.equal(update.result.children[0]?.children.length, 0)
+  assert.equal(update.result.children[1]?.path, document.path)
+  assert.equal(update.result.totalBytes, 50)
+  assert.equal(update.result.allocatedTotalBytes, 50)
+  assert.equal(update.result.fileCount, 1)
+  assert.equal(update.result.folderCount, 1)
+  assert.equal(update.result.categoryBytes.game, 0)
+  assert.equal(update.result.categoryBytes.document, 50)
+  assert.equal(update.result.applicationSizes?.brawlhalla, undefined)
+  assert.equal(update.removedNode.path, game.installLocation)
+  assert.equal(removeDiskStoragePathLocally(update.result, game.installLocation, [game]), null)
+})
+
+test('large-file filter applies the threshold, allowed extensions, and protected-path exclusions', () => {
+  const threshold = 500 * 1024 ** 2
+  const installedApp = makeInstalledApplication({
+    id: 'sample',
+    name: 'Sample Game',
+    installLocation: 'C:\\Games\\Sample Game',
+    kind: 'game',
+    category: 'game'
+  })
+  const files = [
+    makeFile('exactly-500.mp4', 'C:\\Users\\User\\Videos\\exactly-500.mp4', threshold),
+    makeFile('below.zip', 'C:\\Users\\User\\Downloads\\below.zip', threshold - 1),
+    makeFile('backup.rar', 'C:\\Users\\User\\Downloads\\backup.rar', threshold + 10),
+    makeFile('OllamaSetup.exe', 'C:\\Users\\User\\Downloads\\OllamaSetup.exe', threshold + 20),
+    makeFile('disk.img', 'C:\\Users\\User\\Downloads\\disk.img', threshold + 30),
+    makeFile('sample.vhdx', 'C:\\Games\\Sample Game\\sample.vhdx', threshold + 40),
+    makeFile('sample.mp4', 'C:\\Users\\User\\AppData\\Local\\Sample Game\\sample.mp4', threshold + 50),
+    makeFile('package.ucas', 'C:\\Users\\User\\Downloads\\package.ucas', threshold + 60),
+    makeFile('patch.wad', 'C:\\Users\\User\\Downloads\\patch.wad', threshold + 70),
+    makeFile('container.vpk', 'C:\\Users\\User\\Downloads\\container.vpk', threshold + 75),
+    makeFile('ordinary.exe', 'C:\\Temp\\ordinary.exe', threshold + 80),
+    makeFile('setup.msi', 'C:\\Temp\\setup.msi', threshold + 90),
+    makeFile('installer.exe', 'C:\\Temp\\installer.exe', threshold + 100),
+    makeFile('system.iso', 'C:\\Windows\\Temp\\system.iso', threshold + 110),
+    makeFile('program.mkv', 'C:\\Program Files\\Example\\program.mkv', threshold + 120),
+    makeFile('data.tar', 'C:\\ProgramData\\Example\\data.tar', threshold + 130),
+    makeFile('dependency.zip', 'C:\\Users\\User\\node_modules\\dependency.zip', threshold + 140),
+    makeFile('quarantined.iso', 'C:\\Users\\User\\AppData\\Local\\Discans\\Quarantine\\quarantined.iso', threshold + 150),
+    makeFile('private.zip', 'C:\\Users\\User\\.discans-quarantine\\private.zip', threshold + 160)
+  ]
+
+  const filtered = filterLargeFiles(
+    files,
+    threshold,
+    [installedApp],
+    ['C:\\Windows', 'C:\\Program Files', 'C:\\ProgramData']
   )
-  assert.equal(
-    shouldListCategoryStorageNode(
-      'mod-tool',
-      { ...modFolder, name: 'Random', path: 'D:\\Games\\Example\\Random' },
-      noGamePaths,
-      curatedModPaths
-    ),
-    false
+
+  assert.deepEqual(filtered.map((file) => file.name), [
+    'installer.exe',
+    'setup.msi',
+    'disk.img',
+    'OllamaSetup.exe',
+    'backup.rar',
+    'exactly-500.mp4'
+  ])
+  assert.equal(filtered[0].folderPath, 'C:\\Temp')
+  assert.equal(filtered[0].modifiedAt, 1)
+})
+
+test('large-file filter accepts only supported formats and sorts/caps at 100 results', () => {
+  const extensions = [
+    '.mp4', '.mkv', '.avi', '.mov', '.wmv', '.webm',
+    '.rar', '.zip', '.7z', '.tar', '.gz',
+    '.iso', '.img', '.vhd', '.vhdx',
+    '.bak', '.dmp', '.vmdk'
+  ]
+  const files = extensions.map((extension, index) =>
+    makeFile(
+      `allowed-${index}${extension}`,
+      `C:\\Users\\User\\Downloads\\allowed-${index}${extension}`,
+      500 * 1024 ** 2
+    )
   )
-  assert.equal(
-    shouldListCategoryStorageNode('application', { ...largeFile, sizeBytes: 5 }, noGamePaths, curatedModPaths),
-    false
+  for (let index = 0; index < 105; index += 1) {
+    files.push(
+      makeFile(
+        `large-${index}.zip`,
+        `C:\\Users\\User\\Downloads\\large-${index}.zip`,
+        500 * 1024 ** 2 + index
+      )
+    )
+  }
+
+  const filtered = filterLargeFiles(files, 500 * 1024 ** 2, [])
+
+  assert.equal(filtered.length, 100)
+  assert.equal(filtered[0].name, 'large-104.zip')
+  assert.ok(filtered.every((file, index) => index === 0 || filtered[index - 1].sizeBytes >= file.sizeBytes))
+})
+
+test('worker classification matches synchronous large-file and inventory results', async () => {
+  const game = makeInstalledApplication({
+    id: 'game',
+    name: 'Example Game',
+    installLocation: 'C:\\Games\\Example Game',
+    kind: 'game',
+    category: 'game',
+    source: 'steam'
+  })
+  const gameFolder = makeDirectory('Example Game', game.installLocation, [
+    makeFile('content.vpk', `${game.installLocation}\\content.vpk`, 12),
+    makeFile('payload.bin', `${game.installLocation}\\payload.bin`, 8)
+  ])
+  const downloads = makeDirectory('Downloads', 'C:\\Users\\User\\Downloads', [
+    makeFile('archive.zip', 'C:\\Users\\User\\Downloads\\archive.zip', 20),
+    makeFile('installer.exe', 'C:\\Users\\User\\Downloads\\installer.exe', 4)
+  ])
+  const tiedFiles = makeDirectory('Tied files', 'C:\\Users\\User\\Tied files', [
+    makeFile('duplicate.zip', 'C:\\Users\\User\\Tied files\\first\\duplicate.zip', 20),
+    makeFile('duplicate.zip', 'C:\\Users\\User\\Tied files\\second\\duplicate.zip', 20)
+  ])
+  const roots = [gameFolder, downloads, tiedFiles]
+  const threshold = 10
+  const files: DiskStorageNode[] = []
+  const pending = [...roots]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (!node) continue
+    if (node.type === 'file') files.push(node)
+    else pending.push(...node.children)
+  }
+  const expectedLargeFiles = filterLargeFiles(
+    files,
+    threshold,
+    [game]
   )
-  assert.equal(
-    shouldListCategoryStorageNode('application', largeFile, noGamePaths, curatedModPaths),
-    true
+  const expectedClassification = classifyStorageInventory(
+    roots,
+    [game],
+    new Set(expectedLargeFiles.map((file) => file.path))
   )
+
+  const actual = await classifyStorageInWorker(roots, 'C:\\', [game], threshold, [])
+
+  assert.deepEqual(actual, {
+    largeFiles: expectedLargeFiles,
+    classification: expectedClassification
+  })
 })
 
 test('scanDiskStorage aggregates category byte totals for breakdown bar', async () => {
@@ -405,13 +589,13 @@ test('scanDiskStorage aggregates category byte totals for breakdown bar', async 
     const result = await scanDiskStorage(root)
 
     assert.deepEqual(result.categoryBytes, {
-      game: 7,
-      application: 5,
+      game: 0,
+      application: 0,
       microsoft: 0,
       modTool: 0,
       document: 3,
       media: 2,
-      other: 1
+      other: 13
     })
     assert.equal(result.totalBytes, 18)
   } finally {

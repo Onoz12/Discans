@@ -63,3 +63,10 @@ Support: https://www.buymeacoffee.com/Onoz12
 npm install
 npm run build
 npm run dist:win
+npm run test:e2e
+```
+
+`npm run test:e2e` builds Discans and runs the Electron end-to-end scenarios with
+Playwright. The test runner creates a temporary `DISCANS_TEST_ROOT`; while it is
+set, scans and cleanup actions are restricted to that folder and installed
+application records come from a JSON fixture instead of the Windows registry.

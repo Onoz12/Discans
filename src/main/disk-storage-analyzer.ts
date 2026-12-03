@@ -9,6 +9,14 @@ import type {
   StorageCategory,
   StorageCategoryTotals
 } from '../shared/disk-storage-analyzer'
+const DOCUMENT_EXTENSIONS = new Set([
+  '.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt', '.md', '.csv', '.xls', '.xlsx',
+  '.ppt', '.pptx', '.json', '.xml', '.yaml', '.yml', '.log'
+])
+const MEDIA_EXTENSIONS = new Set([
+  '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.tif', '.tiff', '.heic',
+  '.mp4', '.mkv', '.mov', '.avi', '.wmv', '.webm', '.mp3', '.wav', '.flac', '.aac', '.ogg'
+])
 
 interface DirectoryToScan {
   path: string
@@ -59,37 +67,10 @@ async function sortNodesBySize(
   for (let index = 0; index < nodes.length; index += 1) nodes[index] = source[index]
 }
 
-const DOCUMENT_EXTENSIONS = new Set([
-  '.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt', '.md', '.csv', '.xls', '.xlsx',
-  '.ppt', '.pptx', '.json', '.xml', '.yaml', '.yml', '.log'
-])
-const MEDIA_EXTENSIONS = new Set([
-  '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.tif', '.tiff', '.heic',
-  '.mp4', '.mkv', '.mov', '.avi', '.wmv', '.webm', '.mp3', '.wav', '.flac', '.aac', '.ogg'
-])
-const GAME_PATH_PATTERN =
-  /(?:^|[\\/])(?:steamapps[\\/]common|steam library|steamlibrary|epic games|gog galaxy[\\/]games|ubisoft game launcher[\\/]games|ea games|battle\.net|riot games|xboxgames|games|game library)(?:[\\/]|$)/i
-const MOD_PATH_PATTERN =
-  /(?:^|[\\/])(?:mods?|modpacks?|overwolf|blitz|discord(?:[\\/].*(?:plugin|addon|extension))?|patch(?:es)?|turkish|turkce|tr-?patch|localization|translations?)(?:[\\/]|$)|(?:turkce|turkish|tr[_-]?patch|yama|patch)(?:[._-]|$)/i
-const MICROSOFT_PATH_PATTERN =
-  /^(?:[a-z]:[\\/](?:windows|program files[\\/]windowsapps)(?:[\\/]|$)|.*[\\/]microsoft[\\/])/i
-
 export function classifyStoragePath(filePath: string): StorageCategory {
-  const normalizedPath = filePath.replace(/\//g, '\\')
-  const extension = path.extname(normalizedPath).toLocaleLowerCase('en-US')
-  if (MOD_PATH_PATTERN.test(normalizedPath)) return 'mod-tool'
-  if (MICROSOFT_PATH_PATTERN.test(normalizedPath)) return 'microsoft'
-  if (GAME_PATH_PATTERN.test(normalizedPath)) return 'game'
+  const extension = path.extname(filePath).toLocaleLowerCase('en-US')
   if (DOCUMENT_EXTENSIONS.has(extension)) return 'document'
   if (MEDIA_EXTENSIONS.has(extension)) return 'media'
-  if (
-    extension === '.exe' ||
-    extension === '.msi' ||
-    extension === '.appx' ||
-    extension === '.msix'
-  ) {
-    return 'application'
-  }
   return 'other'
 }
 
@@ -158,7 +139,10 @@ export function isExcludedSystemDirectory(parentPath: string, directoryName: str
 
   if (
     isDriveRoot &&
-    (name === 'system volume information' || name === '$recycle.bin' || name === 'config.msi')
+    (name === 'system volume information' ||
+      name === '$recycle.bin' ||
+      name === 'config.msi' ||
+      name === '.discans-quarantine')
   ) {
     return true
   }
@@ -287,6 +271,7 @@ export async function scanDiskStorage(
     if (!force && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
     lastProgressAt = now
     reportProgress?.({
+      stage: 'scanning',
       scannedEntries,
       scannedFiles,
       scannedBytes,
@@ -439,6 +424,7 @@ export async function scanDiskStorage(
             path: entryPath,
             type: 'file',
             sizeBytes: info.size,
+            modifiedAt: info.mtimeMs,
             allocatedSizeBytes,
             sparse: !hardlink && allocatedSizeBytes < info.size,
             compressed: null,

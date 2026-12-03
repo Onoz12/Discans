@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -36,6 +37,13 @@
   "build": {
     "appId": "com.discans.desktop",
     "productName": "Discans",
+    "artifactName": "${productName}-Setup-${version}.${ext}",
+    "publish": {
+      "provider": "github",
+      "owner": "Onoz12",
+      "repo": "Discans",
+      "releaseType": "draft"
+    },
     "files": [
       "out/**/*",
       "package.json"

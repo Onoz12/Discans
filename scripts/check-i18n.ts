@@ -1,0 +1,207 @@
+import { readdir, readFile } from 'node:fs/promises'
+import path from 'node:path'
+import process from 'node:process'
+import ts from 'typescript'
+
+type Catalog = Record<string, string>
+
+async function readCatalog(filePath: string, names: string[]): Promise<Record<string, Catalog>> {
+  const source = ts.createSourceFile(
+    filePath,
+    await readFile(filePath, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true
+  )
+  const catalogs: Record<string, Catalog> = {}
+  const addObjectProperties = (name: string, object: ts.ObjectLiteralExpression) => {
+    const catalog = catalogs[name] ?? {}
+    for (const property of object.properties) {
+      if (!ts.isPropertyAssignment(property)) continue
+      const key =
+        ts.isStringLiteral(property.name) || ts.isIdentifier(property.name)
+          ? property.name.text
+          : undefined
+      const value =
+        ts.isStringLiteral(property.initializer) ||
+        ts.isNoSubstitutionTemplateLiteral(property.initializer)
+          ? property.initializer.text
+          : undefined
+      if (key !== undefined && value !== undefined) catalog[key] = value
+    }
+    catalogs[name] = catalog
+  }
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      names.includes(node.name.text) &&
+      node.initializer &&
+      ts.isObjectLiteralExpression(node.initializer)
+    ) {
+      addObjectProperties(node.name.text, node.initializer)
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === 'Object' &&
+      node.expression.name.text === 'assign' &&
+      ts.isIdentifier(node.arguments[0]) &&
+      names.includes(node.arguments[0].text) &&
+      node.arguments[1] &&
+      ts.isObjectLiteralExpression(node.arguments[1])
+    ) {
+      addObjectProperties(node.arguments[0].text, node.arguments[1])
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return catalogs
+}
+
+async function findTranslationSourceFiles(directory: string): Promise<string[]> {
+  const files: string[] = []
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...(await findTranslationSourceFiles(entryPath)))
+    } else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+      files.push(entryPath)
+    }
+  }
+  return files
+}
+
+async function findUsedTranslationKeys(): Promise<Set<string>> {
+  const sourceRoot = path.resolve('src/renderer/src')
+  const usedKeys = new Set<string>()
+  for (const filePath of await findTranslationSourceFiles(sourceRoot)) {
+    const source = ts.createSourceFile(
+      filePath,
+      await readFile(filePath, 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+      filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    )
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isJsxAttribute(node) &&
+        ts.isIdentifier(node.name) &&
+        node.name.text === 'moduleName' &&
+        node.initializer &&
+        ts.isStringLiteral(node.initializer)
+      ) {
+        usedKeys.add(node.initializer.text)
+      }
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.name.text === 'registryGroups' &&
+        node.initializer
+      ) {
+        const initializer = ts.isAsExpression(node.initializer)
+          ? node.initializer.expression
+          : node.initializer
+        if (ts.isArrayLiteralExpression(initializer)) {
+          for (const item of initializer.elements) {
+            if (!ts.isObjectLiteralExpression(item)) continue
+            for (const property of item.properties) {
+              if (
+                ts.isPropertyAssignment(property) &&
+                ts.isIdentifier(property.name) &&
+                property.name.text === 'label' &&
+                ts.isStringLiteral(property.initializer)
+              ) {
+                usedKeys.add(property.initializer.text)
+              }
+            }
+          }
+        }
+      }
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 't'
+      ) {
+        const key = node.arguments[0]
+        if (key && (ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key))) {
+          usedKeys.add(key.text)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+  }
+  return usedKeys
+}
+
+function getPlaceholders(value: string): string[] {
+  return [...value.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).sort()
+}
+
+const sourceRoot = path.resolve('src/renderer/src/i18n')
+const [referenceCatalog, localeCatalogs] = await Promise.all([
+  readCatalog(path.join(sourceRoot, 'tr.ts'), ['tr']),
+  readCatalog(path.join(sourceRoot, 'index.ts'), ['en', 'de', 'es', 'fr', 'ru'])
+])
+const tr = referenceCatalog.tr ?? {}
+const catalogs: Record<string, Catalog> = { tr, ...localeCatalogs }
+const referenceKeys = new Set(Object.keys(tr))
+const usedKeys = await findUsedTranslationKeys()
+const errors: string[] = []
+const warnings: string[] = []
+
+for (const key of [...usedKeys].filter((usedKey) => !referenceKeys.has(usedKey)).sort()) {
+  errors.push(`tr: missing reference key "${key}"`)
+}
+for (const key of [...referenceKeys].filter((referenceKey) => !usedKeys.has(referenceKey)).sort()) {
+  errors.push(`tr: unused reference key "${key}"`)
+}
+
+for (const [locale, catalog] of Object.entries(catalogs)) {
+  const keys = new Set(Object.keys(catalog))
+  const missing = [...referenceKeys].filter((key) => !keys.has(key)).sort()
+  const extra = [...keys].filter((key) => !referenceKeys.has(key)).sort()
+  const empty = [...keys].filter((key) => typeof catalog[key] !== 'string' || !catalog[key].trim()).sort()
+  const placeholderMismatches = [...referenceKeys]
+    .filter((key) => keys.has(key) && typeof catalog[key] === 'string')
+    .filter((key) => {
+      const expected = getPlaceholders(tr[key])
+      const actual = getPlaceholders(catalog[key])
+      return expected.length !== actual.length || expected.some((placeholder, index) => placeholder !== actual[index])
+    })
+    .sort()
+  const possiblyUntranslated =
+    locale === 'tr'
+      ? []
+      : [...referenceKeys]
+          .filter((key) => typeof catalog[key] === 'string' && catalog[key].trim())
+          .filter((key) => catalog[key] === tr[key] || (locale !== 'en' && catalog[key] === catalogs.en[key]))
+          .sort()
+
+  console.log(
+    `${locale}: ${missing.length} missing, ${extra.length} extra, ` +
+      `${placeholderMismatches.length} placeholder mismatch(es), ${empty.length} empty, ` +
+      `${possiblyUntranslated.length} possibly untranslated.`
+  )
+  if (missing.length > 0) errors.push(`${locale}: missing keys:\n  ${missing.join('\n  ')}`)
+  if (extra.length > 0) errors.push(`${locale}: extra keys:\n  ${extra.join('\n  ')}`)
+  if (empty.length > 0) errors.push(`${locale}: empty values:\n  ${empty.join('\n  ')}`)
+  if (placeholderMismatches.length > 0) {
+    errors.push(`${locale}: placeholder mismatches:\n  ${placeholderMismatches.join('\n  ')}`)
+  }
+
+  if (possiblyUntranslated.length > 0) {
+    warnings.push(`${locale}: possibly untranslated values:\n  ${possiblyUntranslated.join('\n  ')}`)
+  }
+}
+
+for (const message of errors) console.error(`ERROR ${message}`)
+for (const message of warnings) console.warn(`WARN ${message}`)
+
+if (errors.length > 0) {
+  console.error(`i18n check failed with ${errors.length} error group(s).`)
+  process.exitCode = 1
+} else {
+  console.log(`i18n check passed for ${referenceKeys.size} reference keys and ${Object.keys(catalogs).length} locales.`)
+}

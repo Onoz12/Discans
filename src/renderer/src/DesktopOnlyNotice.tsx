@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 interface DesktopOnlyNoticeProps {
   moduleName: string
 }
@@ -16,11 +18,10 @@ export default function DesktopOnlyNotice({ moduleName }: DesktopOnlyNoticeProps
       </span>
       <div>
         <p className="font-medium text-sky-100">
-          Bu özellik yalnızca masaüstü uygulamasında çalışır.
+          {t('Bu özellik yalnızca masaüstü uygulamasında çalışır.')}
         </p>
         <p className="mt-1 text-sky-100/70">
-          {moduleName} için güvenli Electron IPC köprüsü bu tarayıcı önizlemesinde kullanılamıyor.
-          Disk ve klasör bilgileri yüklenmedi.
+          {t('{module} için güvenli Electron IPC köprüsü bu tarayıcı önizlemesinde kullanılamıyor. Disk ve klasör bilgileri yüklenmedi.', { module: t(moduleName) })}
         </p>
       </div>
     </aside>

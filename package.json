@@ -11,7 +11,8 @@
     "build": "electron-vite build",
     "dist:win": "npm run build && electron-builder --win",
     "preview": "electron-vite preview",
-    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\"",
+    "test": "npm run check:i18n && node --experimental-strip-types --test \"src/**/*.test.ts\"",
+    "check:i18n": "node --experimental-strip-types scripts/check-i18n.ts",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json"
   },
   "dependencies": {

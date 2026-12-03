@@ -37,6 +37,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 export interface QuarantineRecordSummary {
   id: string
   createdAt: number
+  status: 'pending' | 'committed'
   itemCount: number
   sizeBytes: number
   paths: string[]

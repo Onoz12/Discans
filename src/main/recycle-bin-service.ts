@@ -1,10 +1,21 @@
 import { execFile } from 'node:child_process'
-import { cp, lstat, mkdir, readdir, rename, rm, writeFile, readFile } from 'node:fs/promises'
+import {
+  cp,
+  lstat,
+  mkdir,
+  readdir,
+  rename,
+  rm,
+  statfs,
+  writeFile,
+  readFile
+} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { QuarantineRecordSummary } from '../shared/app-settings'
+import { assertDiscansTestPath, getDiscansTestRoot } from './discans-test-scope.ts'
 
 const execFileAsync = promisify(execFile)
 const EMPTY_RECYCLE_BIN_MARKER = 'DISCANS_RECYCLE_BIN_EMPTY'
@@ -13,16 +24,34 @@ export interface QuarantineEntry {
   originalPath: string
   quarantinePath: string
   type: 'directory' | 'file'
+  moved?: boolean
 }
 
 export interface QuarantineRecord {
   id: string
   createdAt: number
   entries: QuarantineEntry[]
+  status?: 'pending' | 'committed'
   registryBackups?: Array<{ registryPath: string; backupPath: string }>
 }
 
+export interface QuarantineOptions {
+  rename?: (sourcePath: string, destinationPath: string) => Promise<void>
+  copy?: (
+    sourcePath: string,
+    destinationPath: string,
+    options: {
+      recursive: boolean
+      force: false
+      errorOnExist: true
+      preserveTimestamps: true
+    }
+  ) => Promise<void>
+  getDriveQuarantineRoot?: (originalPath: string) => string
+}
+
 const quarantineRecords = new Map<string, QuarantineRecord>()
+let loadedQuarantineRoot: string | undefined
 const RESTORABLE_REGISTRY_ROOTS = [
   'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
   'HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
@@ -42,13 +71,74 @@ function isRestorableRegistryPath(registryPath: string): boolean {
 }
 
 function getQuarantineRoot(): string {
+  const testRoot = getDiscansTestRoot()
+  if (testRoot) return path.join(testRoot, '.discans-test-quarantine')
   const appData = process.env.LOCALAPPDATA || process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Local')
   return path.join(appData, 'Discans', 'Quarantine')
 }
 
+function getDriveQuarantineRoot(originalPath: string, options: QuarantineOptions = {}): string {
+  if (options.getDriveQuarantineRoot) {
+    return options.getDriveQuarantineRoot(originalPath)
+  }
+  const testRoot = getDiscansTestRoot()
+  if (testRoot) return path.join(testRoot, '.discans-test-quarantine')
+  const driveRoot = path.parse(path.resolve(originalPath)).root
+  return path.join(driveRoot, '.discans-quarantine')
+}
+
+function getRecordDirectory(record: QuarantineRecord): string {
+  return getRecordDirectoryById(record.id)
+}
+
+function getRecordDirectoryById(recordId: string): string {
+  if (!/^[\da-f-]{36}$/i.test(recordId)) throw new Error('Karantina kaydı kimliği geçersiz.')
+  return path.resolve(getQuarantineRoot(), recordId)
+}
+
+function isWithinDirectory(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate)
+  return (
+    relative !== '' &&
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  )
+}
+
+function getRecordEntryDirectory(
+  record: QuarantineRecord,
+  entry: QuarantineEntry,
+  options: QuarantineOptions = {}
+): string {
+  const centralDirectory = getRecordDirectory(record)
+  const entryPath = path.resolve(entry.quarantinePath)
+  if (isWithinDirectory(centralDirectory, entryPath)) return centralDirectory
+  const driveDirectory = path.resolve(getDriveQuarantineRoot(entry.originalPath, options), record.id)
+  if (isWithinDirectory(driveDirectory, entryPath)) return driveDirectory
+  throw new Error('Karantina öğesi kayıt klasörünün dışında.')
+}
+
+async function pathExists(candidate: string): Promise<boolean> {
+  try {
+    await lstat(candidate)
+    return true
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+      return false
+    }
+    throw error
+  }
+}
+
 async function loadQuarantineRecords(): Promise<void> {
-  if (quarantineRecords.size > 0) return
   const root = getQuarantineRoot()
+  if (loadedQuarantineRoot !== root) {
+    quarantineRecords.clear()
+    loadedQuarantineRoot = root
+  } else if (quarantineRecords.size > 0) {
+    return
+  }
   try {
     const entries = await readdir(root, { withFileTypes: true })
     for (const entry of entries) {
@@ -56,7 +146,10 @@ async function loadQuarantineRecords(): Promise<void> {
       try {
         const record = JSON.parse(await readFile(path.join(root, entry.name), 'utf8')) as QuarantineRecord
         if (typeof record.id === 'string' && Array.isArray(record.entries)) {
-          quarantineRecords.set(record.id, record)
+          quarantineRecords.set(record.id, {
+            ...record,
+            status: record.status === 'pending' ? 'pending' : 'committed'
+          })
         }
       } catch {
         // Corrupt or partial manifests are ignored instead of risking a restore.
@@ -77,17 +170,25 @@ async function loadQuarantineRecords(): Promise<void> {
 async function writeQuarantineRecord(record: QuarantineRecord): Promise<void> {
   const root = getQuarantineRoot()
   await mkdir(root, { recursive: true })
-  await writeFile(path.join(root, `${record.id}.json`), JSON.stringify(record), { mode: 0o600 })
-}
-
-function getRecordDirectory(record: QuarantineRecord): string {
-  if (!/^[\da-f-]{36}$/i.test(record.id)) throw new Error('Karantina kaydı kimliği geçersiz.')
-  const root = path.resolve(getQuarantineRoot())
-  const directory = path.resolve(root, record.id)
-  if (!directory.startsWith(`${root}${path.sep}`)) {
-    throw new Error('Karantina kaydı izin verilen konumun dışında.')
+  const recordPath = path.join(root, `${record.id}.json`)
+  const temporaryPath = `${recordPath}.tmp-${randomUUID()}`
+  try {
+    await writeFile(temporaryPath, JSON.stringify(record), { mode: 0o600 })
+    await rename(temporaryPath, recordPath)
+  } catch (error) {
+    try {
+      await rm(temporaryPath, { force: true })
+    } catch (cleanupError) {
+      throw new Error(
+        `Karantina kaydı yazılamadı: ${
+          error instanceof Error ? error.message : 'Bilinmeyen hata.'
+        } Geçici kayıt temizlenemedi: ${
+          cleanupError instanceof Error ? cleanupError.message : 'Bilinmeyen hata.'
+        }`
+      )
+    }
+    throw error
   }
-  return directory
 }
 
 async function getQuarantineEntrySize(entryPath: string): Promise<number> {
@@ -108,26 +209,99 @@ async function getQuarantineEntrySize(entryPath: string): Promise<number> {
   return sizes.reduce((total, size) => total + size, 0)
 }
 
-export async function listQuarantineRecords(): Promise<{
+async function assertDestinationHasSpace(sourcePath: string, destinationDirectory: string): Promise<void> {
+  const requiredBytes = await getQuarantineEntrySize(sourcePath)
+  let freeBytes: number
+  try {
+    const fileSystem = await statfs(destinationDirectory)
+    freeBytes = Number(fileSystem.bavail) * Number(fileSystem.bsize)
+  } catch (error) {
+    throw new Error(
+      `Hedef konumun boş alanı kontrol edilemedi: ${
+        error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
+      }`
+    )
+  }
+  if (!Number.isFinite(freeBytes) || freeBytes < requiredBytes) {
+    throw new Error(
+      `Hedef konumda yeterli boş alan yok. Gerekli: ${requiredBytes} bayt, kullanılabilir: ${
+        Number.isFinite(freeBytes) ? freeBytes : 0
+      } bayt.`
+    )
+  }
+}
+
+async function moveWithFallback(
+  sourcePath: string,
+  destinationPath: string,
+  type: QuarantineEntry['type'],
+  options: QuarantineOptions = {}
+): Promise<void> {
+  if (await pathExists(destinationPath)) {
+    throw new Error(`Hedef konum tekrar dolmuş: ${destinationPath}`)
+  }
+  const move = options.rename ?? rename
+  try {
+    await move(sourcePath, destinationPath)
+    return
+  } catch {
+    const temporaryPath = path.join(
+      path.dirname(destinationPath),
+      `.${path.basename(destinationPath)}.discans-copy-${randomUUID()}`
+    )
+    await assertDestinationHasSpace(sourcePath, path.dirname(destinationPath))
+    try {
+      await (options.copy ?? cp)(sourcePath, temporaryPath, {
+        recursive: type === 'directory',
+        force: false,
+        errorOnExist: true,
+        preserveTimestamps: true
+      })
+      const sourceSize = await getQuarantineEntrySize(sourcePath)
+      const copiedSize = await getQuarantineEntrySize(temporaryPath)
+      if (sourceSize !== copiedSize) {
+        throw new Error(
+          `Kopyalama boyut doğrulaması başarısız: ${sourceSize} bayt kaynak, ${copiedSize} bayt kopya.`
+        )
+      }
+      await rename(temporaryPath, destinationPath)
+    } catch (error) {
+      try {
+        await rm(temporaryPath, { recursive: type === 'directory', force: true })
+      } catch (cleanupError) {
+        throw new Error(
+          `${
+            error instanceof Error ? error.message : 'Kopyalama başarısız.'
+          } Kısmi kopya temizlenemedi (${temporaryPath}): ${
+            cleanupError instanceof Error ? cleanupError.message : 'Bilinmeyen hata.'
+          }`
+        )
+      }
+      throw error
+    }
+
+    await rm(sourcePath, { recursive: type === 'directory', force: false })
+  }
+}
+
+export async function listQuarantineRecords(options: QuarantineOptions = {}): Promise<{
   records: QuarantineRecordSummary[]
   totalBytes: number
 }> {
   await loadQuarantineRecords()
   const records = await Promise.all(
     [...quarantineRecords.values()].map(async (record) => {
-      const directory = getRecordDirectory(record)
       const entries = await Promise.all(
         record.entries.map(async (entry) => {
           const entryPath = path.resolve(entry.quarantinePath)
-          if (!entryPath.startsWith(`${directory}${path.sep}`)) {
-            throw new Error('Karantina öğesi kayıt klasörünün dışında.')
-          }
+          getRecordEntryDirectory(record, entry, options)
           return getQuarantineEntrySize(entryPath)
         })
       )
       return {
         id: record.id,
         createdAt: record.createdAt,
+        status: record.status ?? 'committed',
         itemCount: record.entries.length,
         sizeBytes: entries.reduce((total, size) => total + size, 0),
         paths: record.entries.map(
@@ -145,20 +319,25 @@ export async function listQuarantineRecords(): Promise<{
   }
 }
 
-export async function permanentlyDeleteQuarantineRecord(recordId: unknown): Promise<number> {
+export async function permanentlyDeleteQuarantineRecord(
+  recordId: unknown,
+  options: QuarantineOptions = {}
+): Promise<number> {
   if (typeof recordId !== 'string') throw new Error('Karantina kaydı seçimi geçersiz.')
   await loadQuarantineRecords()
   const record = quarantineRecords.get(recordId)
   if (!record) throw new Error('Karantina kaydı bulunamadı.')
   const directory = getRecordDirectory(record)
   let removedBytes = 0
+  const entryDirectories = new Set<string>()
   for (const entry of record.entries) {
     const entryPath = path.resolve(entry.quarantinePath)
-    if (!entryPath.startsWith(`${directory}${path.sep}`)) {
-      throw new Error('Karantina öğesi kayıt klasörünün dışında.')
-    }
+    entryDirectories.add(getRecordEntryDirectory(record, entry, options))
     removedBytes += await getQuarantineEntrySize(entryPath)
     await rm(entryPath, { recursive: true, force: true })
+  }
+  for (const entryDirectory of entryDirectories) {
+    await rm(entryDirectory, { recursive: true, force: true })
   }
   await rm(directory, { recursive: true, force: true })
   await rm(path.join(getQuarantineRoot(), `${record.id}.json`), { force: true })
@@ -167,34 +346,62 @@ export async function permanentlyDeleteQuarantineRecord(recordId: unknown): Prom
 }
 
 export async function cleanExpiredQuarantineRecords(
-  retentionDays: 30 | 90
+  retentionDays: 30 | 90,
+  options: QuarantineOptions = {}
 ): Promise<{ removedRecords: number; removedBytes: number }> {
-  const { records } = await listQuarantineRecords()
+  const { records } = await listQuarantineRecords(options)
   const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000
   const expired = records.filter((record) => record.createdAt < cutoff)
   let removedBytes = 0
   for (const record of expired) {
-    removedBytes += await permanentlyDeleteQuarantineRecord(record.id)
+    removedBytes += await permanentlyDeleteQuarantineRecord(record.id, options)
   }
   return { removedRecords: expired.length, removedBytes }
 }
 
-export async function clearQuarantineRecords(): Promise<{
+export async function clearQuarantineRecords(options: QuarantineOptions = {}): Promise<{
   removedRecords: number
   removedBytes: number
 }> {
-  const { records } = await listQuarantineRecords()
+  const { records } = await listQuarantineRecords(options)
   let removedBytes = 0
   for (const record of records) {
-    removedBytes += await permanentlyDeleteQuarantineRecord(record.id)
+    removedBytes += await permanentlyDeleteQuarantineRecord(record.id, options)
   }
   return { removedRecords: records.length, removedBytes }
 }
 
+async function prepareQuarantineDirectory(
+  originalPath: string,
+  recordId: string,
+  options: QuarantineOptions
+): Promise<string> {
+  const driveDirectory = path.resolve(getDriveQuarantineRoot(originalPath, options), recordId)
+  try {
+    await mkdir(driveDirectory, { recursive: true })
+    return driveDirectory
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+    if (!['EACCES', 'EPERM', 'EROFS', 'ENOSPC'].includes(String(code))) throw error
+    const centralDirectory = getRecordDirectoryById(recordId)
+    await mkdir(centralDirectory, { recursive: true })
+    return centralDirectory
+  }
+}
+
 export async function quarantineItems(
   items: Array<{ path: string; type: 'directory' | 'file' }>,
-  registryBackups: Array<{ registryPath: string; backupPath: string }> = []
+  registryBackups: Array<{ registryPath: string; backupPath: string }> = [],
+  options: QuarantineOptions = {}
 ): Promise<QuarantineRecord> {
+  if (getDiscansTestRoot()) {
+    if (registryBackups.length > 0) {
+      throw new Error('Test kipinde kayıt defteri yedeklemesi kullanılamaz.')
+    }
+    for (const item of items) {
+      await assertDiscansTestPath(item.path, 'Karantinaya alınacak öğe')
+    }
+  }
   await loadQuarantineRecords()
   for (const backup of registryBackups) {
     if (
@@ -208,59 +415,142 @@ export async function quarantineItems(
     id: randomUUID(),
     createdAt: Date.now(),
     entries: [],
+    status: 'pending',
     ...(registryBackups.length > 0 ? { registryBackups } : {})
   }
-  const root = getQuarantineRoot()
-  await mkdir(root, { recursive: true })
-
-  for (const item of items) {
-    const quarantinePath = path.join(root, record.id, path.basename(item.path) || 'item')
-    try {
+  const entryDirectories = new Set<string>()
+  try {
+    for (const item of items) {
       const info = await lstat(item.path)
       if (info.isSymbolicLink()) throw new Error(`Sembolik bağlantı karantinaya alınamaz: ${item.path}`)
       if (item.type === 'directory' ? !info.isDirectory() : !info.isFile()) {
         throw new Error(`Öğe türü değişti: ${item.path}`)
       }
-      await mkdir(path.dirname(quarantinePath), { recursive: true })
-      try {
-        await rename(item.path, quarantinePath)
-      } catch (error) {
-        await cp(item.path, quarantinePath, {
-          recursive: item.type === 'directory',
-          force: false,
-          errorOnExist: true,
-          preserveTimestamps: true
-        })
-        await rm(item.path, { recursive: item.type === 'directory', force: false })
-      }
-      record.entries.push({ originalPath: item.path, quarantinePath, type: item.type })
-    } catch (error) {
-      for (const moved of [...record.entries].reverse()) {
-        try {
-          await mkdir(path.dirname(moved.originalPath), { recursive: true })
-          await rename(moved.quarantinePath, moved.originalPath)
-        } catch {
-          // The original quarantine manifest is still retained for manual recovery.
-        }
-      }
-      throw error
+      const directory = await prepareQuarantineDirectory(item.path, record.id, options)
+      entryDirectories.add(directory)
+      record.entries.push({
+        originalPath: item.path,
+        quarantinePath: path.join(
+          directory,
+          `${record.entries.length}-${path.basename(item.path) || 'item'}`
+        ),
+        type: item.type,
+        moved: false
+      })
     }
+  } catch (error) {
+    await Promise.all(
+      [...entryDirectories].map((directory) =>
+        rm(directory, { recursive: true, force: true })
+      )
+    )
+    throw error
   }
 
-  await writeQuarantineRecord(record)
-  quarantineRecords.set(record.id, record)
-  return record
+  let manifestWritten = false
+  try {
+    await writeQuarantineRecord(record)
+    manifestWritten = true
+    quarantineRecords.set(record.id, record)
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index]
+      const entry = record.entries[index]
+      if (!item || !entry) continue
+      const info = await lstat(item.path)
+      if (
+        info.isSymbolicLink() ||
+        (item.type === 'directory' ? !info.isDirectory() : !info.isFile())
+      ) {
+        throw new Error(`Öğe türü değişti: ${item.path}`)
+      }
+      await moveWithFallback(item.path, entry.quarantinePath, entry.type, options)
+      entry.moved = true
+      await writeQuarantineRecord(record)
+    }
+
+    record.status = 'committed'
+    await writeQuarantineRecord(record)
+    quarantineRecords.set(record.id, record)
+    return record
+  } catch (error) {
+    record.status = 'pending'
+    const rollbackFailures: string[] = []
+    for (const entry of [...record.entries].reverse()) {
+      try {
+        const quarantineCopyExists = await pathExists(entry.quarantinePath)
+        if (!entry.moved && !quarantineCopyExists) continue
+        if (!quarantineCopyExists && (await pathExists(entry.originalPath))) {
+          entry.moved = false
+          continue
+        }
+        if (await pathExists(entry.originalPath)) {
+          rollbackFailures.push(`Orijinal ve karantina kopyası birlikte bulundu: ${entry.originalPath}`)
+          continue
+        }
+        await mkdir(path.dirname(entry.originalPath), { recursive: true })
+        await moveWithFallback(entry.quarantinePath, entry.originalPath, entry.type, options)
+        entry.moved = false
+        await writeQuarantineRecord(record)
+      } catch (rollbackError) {
+        rollbackFailures.push(
+          rollbackError instanceof Error ? rollbackError.message : 'Bilinmeyen geri alma hatası.'
+        )
+      }
+    }
+
+    if (rollbackFailures.length === 0) {
+      quarantineRecords.delete(record.id)
+      if (manifestWritten) {
+        await rm(path.join(getQuarantineRoot(), `${record.id}.json`), { force: true })
+      }
+      await Promise.all(
+        [...entryDirectories].map((directory) =>
+          rm(directory, { recursive: true, force: true })
+        )
+      )
+    } else {
+      try {
+        await writeQuarantineRecord(record)
+      } catch (manifestError) {
+        rollbackFailures.push(
+          `Yarım kalan işlem kaydedilemedi: ${
+            manifestError instanceof Error ? manifestError.message : 'Bilinmeyen hata.'
+          }`
+        )
+      }
+      quarantineRecords.set(record.id, record)
+      throw new Error(
+        `${
+          error instanceof Error ? error.message : 'Karantina işlemi başarısız.'
+        } Yarım kalan öğeler kurtarma için korundu: ${rollbackFailures.join(' ')}`
+      )
+    }
+    throw error
+  }
 }
 
-export async function restoreQuarantineRecord(recordId: unknown): Promise<{ restoredCount: number; failures: Array<{ path: string; message: string }> }> {
+export async function restoreQuarantineRecord(
+  recordId: unknown,
+  options: QuarantineOptions = {}
+): Promise<{ restoredCount: number; failures: Array<{ path: string; message: string }> }> {
   if (typeof recordId !== 'string') throw new Error('Geri alma kaydı geçersiz.')
   await loadQuarantineRecords()
   const record = quarantineRecords.get(recordId)
   if (!record) throw new Error('Geri alma kaydı bulunamadı veya süresi dolmuş.')
+  if (getDiscansTestRoot()) {
+    for (const entry of record.entries) {
+      await assertDiscansTestPath(entry.originalPath, 'Geri yüklenecek öğe')
+      await assertDiscansTestPath(entry.quarantinePath, 'Karantina öğesi')
+    }
+    if ((record.registryBackups ?? []).length > 0) {
+      throw new Error('Test kipinde kayıt defteri yedeği geri yüklenemez.')
+    }
+  }
 
   let restoredCount = 0
   const failures: Array<{ path: string; message: string }> = []
   const failedRegistryBackups = new Set<string>()
+  const importedRegistryBackupPaths = new Map<string, string>()
   for (const backup of record.registryBackups ?? []) {
     const backupEntry = record.entries.find(
       (entry) => entry.originalPath === backup.backupPath && entry.type === 'file'
@@ -271,7 +561,14 @@ export async function restoreQuarantineRecord(recordId: unknown): Promise<{ rest
       continue
     }
     try {
-      await lstat(backupEntry.quarantinePath)
+      getRecordEntryDirectory(record, backupEntry, options)
+      let registryBackupPath = backupEntry.quarantinePath
+      if (!(await pathExists(registryBackupPath))) {
+        if (record.status !== 'pending' || !(await pathExists(backupEntry.originalPath))) {
+          throw new Error('Kayıt defteri yedeği karantinada bulunamadı.')
+        }
+        registryBackupPath = backupEntry.originalPath
+      }
       let registryKeyExists = false
       try {
         await execFileAsync('reg.exe', ['query', backup.registryPath], {
@@ -300,10 +597,11 @@ export async function restoreQuarantineRecord(recordId: unknown): Promise<{ rest
         })
         continue
       }
-      await execFileAsync('reg.exe', ['import', backupEntry.quarantinePath], {
+      await execFileAsync('reg.exe', ['import', registryBackupPath], {
         timeout: 15_000,
         windowsHide: true
       })
+      importedRegistryBackupPaths.set(backup.backupPath, registryBackupPath)
     } catch (error) {
       failedRegistryBackups.add(backup.backupPath)
       failures.push({
@@ -318,16 +616,20 @@ export async function restoreQuarantineRecord(recordId: unknown): Promise<{ rest
     try {
       if (backupPaths.has(entry.originalPath)) {
         if (failedRegistryBackups.has(entry.originalPath)) continue
-        await rm(entry.quarantinePath, { force: true })
+        await rm(
+          importedRegistryBackupPaths.get(entry.originalPath) ?? entry.quarantinePath,
+          { force: true }
+        )
         restoredCount += 1
         continue
       }
+      getRecordEntryDirectory(record, entry, options)
       try {
         await lstat(entry.quarantinePath)
       } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
           await lstat(entry.originalPath)
-          restoredCount += 1
+          if (record.status !== 'pending' || entry.moved !== false) restoredCount += 1
           continue
         }
         throw error
@@ -343,7 +645,7 @@ export async function restoreQuarantineRecord(recordId: unknown): Promise<{ rest
         if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
       }
       await mkdir(path.dirname(entry.originalPath), { recursive: true })
-      await rename(entry.quarantinePath, entry.originalPath)
+      await moveWithFallback(entry.quarantinePath, entry.originalPath, entry.type, options)
       restoredCount += 1
     } catch (error) {
       failures.push({
@@ -354,6 +656,12 @@ export async function restoreQuarantineRecord(recordId: unknown): Promise<{ rest
   }
 
   if (failures.length === 0) {
+    const entryDirectories = new Set(
+      record.entries.map((entry) => getRecordEntryDirectory(record, entry, options))
+    )
+    for (const entryDirectory of entryDirectories) {
+      await rm(entryDirectory, { recursive: true, force: true })
+    }
     quarantineRecords.delete(recordId)
     await rm(path.join(getQuarantineRoot(), `${recordId}.json`), { force: true })
   }

@@ -156,13 +156,21 @@ async function collectMigrationEntries(root: string): Promise<{
   return { entries, totalBytes }
 }
 
-function hasSameInventory(left: MigrationEntry[], right: MigrationEntry[]): boolean {
+function hasSameInventory(
+  left: MigrationEntry[],
+  right: MigrationEntry[],
+  options: { roundModifiedAtToSeconds?: boolean } = {}
+): boolean {
   if (left.length !== right.length) return false
   const keys = (entries: MigrationEntry[]) =>
     entries
       .map(
         (entry) =>
-          `${entry.type}\0${entry.relativePath}\0${entry.sizeBytes}\0${entry.modifiedAt}`
+          `${entry.type}\0${entry.relativePath}\0${entry.sizeBytes}\0${
+            options.roundModifiedAtToSeconds
+              ? Math.round(entry.modifiedAt / 1000)
+              : entry.modifiedAt
+          }`
       )
       .sort()
   const leftKeys = keys(left)
@@ -239,15 +247,56 @@ async function copyAndVerifyFile(
   if (targetHash !== expectedHash) {
     throw new Error(`Kopyalanan dosyanın SHA-256 doğrulaması başarısız: ${sourcePath}`)
   }
+  await utimes(targetPath, new Date(), new Date(expected.modifiedAt))
+}
+
+type JunctionCreator = (targetPath: string, sourcePath: string) => Promise<void>
+
+function validateMigrationPathsForRuntime(
+  sourcePath: string,
+  targetDirectory: string,
+  platform: NodeJS.Platform
+): { sourcePath: string; targetDirectory: string; targetPath: string } {
+  if (process.platform === 'win32' || platform !== 'win32') {
+    return validateMigrationPaths(sourcePath, targetDirectory, platform)
+  }
+
+  if (
+    typeof sourcePath !== 'string' ||
+    typeof targetDirectory !== 'string' ||
+    !path.isAbsolute(sourcePath) ||
+    !path.isAbsolute(targetDirectory)
+  ) {
+    throw new Error('Kaynak ve hedef yolları mutlak klasör yolları olmalıdır.')
+  }
+
+  const normalizedSource = path.resolve(sourcePath)
+  const normalizedTargetDirectory = path.resolve(targetDirectory)
+  if (normalizedSource === path.parse(normalizedSource).root) {
+    throw new Error('Kaynak ve hedef, sürücü kökü değil geçerli bir yerel sürücü klasörü olmalıdır.')
+  }
+
+  const targetPath = path.join(normalizedTargetDirectory, path.basename(normalizedSource))
+  if (
+    targetPath === normalizedSource ||
+    isWithinRoot(normalizedSource, targetPath) ||
+    isWithinRoot(targetPath, normalizedSource)
+  ) {
+    throw new Error('Kaynak ve hedef klasörler birbiriyle çakışamaz.')
+  }
+  return { sourcePath: normalizedSource, targetDirectory: normalizedTargetDirectory, targetPath }
 }
 
 export async function migrateDirectory(
   request: MigrationRequest,
   reportProgress: ProgressReporter,
   confirm: Confirmation,
-  controls?: MigrationControls
+  controls?: MigrationControls,
+  platform: NodeJS.Platform = process.platform,
+  createJunction: JunctionCreator = (targetPath, sourcePath) =>
+    symlink(targetPath, sourcePath, 'junction')
 ): Promise<MigrationResult> {
-  if (process.platform !== 'win32') {
+  if (platform !== 'win32') {
     throw new Error('Sürücü taşıma ve Directory Junction şu anda yalnızca Windows üzerinde destekleniyor.')
   }
 
@@ -260,7 +309,11 @@ export async function migrateDirectory(
     message: 'Kaynak ve hedef doğrulanıyor…'
   })
 
-  const initialPaths = validateMigrationPaths(request.sourcePath, request.targetDirectory)
+  const initialPaths = validateMigrationPathsForRuntime(
+    request.sourcePath,
+    request.targetDirectory,
+    platform
+  )
   const sourceInfo = await lstat(initialPaths.sourcePath)
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) {
     throw new Error('Kaynak yolu junction olmayan gerçek bir klasör olmalıdır.')
@@ -275,7 +328,7 @@ export async function migrateDirectory(
     throw new Error('Hedef konum erişilebilir, gerçek bir klasör olmalıdır.')
   }
   const targetDirectory = await realpath(initialPaths.targetDirectory)
-  const paths = validateMigrationPaths(sourcePath, targetDirectory)
+  const paths = validateMigrationPathsForRuntime(sourcePath, targetDirectory, platform)
   const sourceParent = path.dirname(sourcePath)
   const sourceParentInfo = await lstat(sourceParent)
   if (!sourceParentInfo.isDirectory() || sourceParentInfo.isSymbolicLink()) {
@@ -395,7 +448,7 @@ export async function migrateDirectory(
     const stagedInventory = await collectMigrationEntries(stagingPath)
     if (
       stagedInventory.totalBytes !== totalBytes ||
-      !hasSameInventory(entries, stagedInventory.entries)
+      !hasSameInventory(entries, stagedInventory.entries, { roundModifiedAtToSeconds: true })
     ) {
       throw new Error('Hedef kopya kaynak klasörle aynı değil; kaynak korunarak işlem durduruldu.')
     }
@@ -424,7 +477,7 @@ export async function migrateDirectory(
       await rename(stagingPath, paths.targetPath)
       stagingCreated = false
       targetPublished = true
-      await symlink(paths.targetPath, sourcePath, 'junction')
+      await createJunction(paths.targetPath, sourcePath)
       junctionCreated = true
       const resolvedJunctionTarget = await realpath(sourcePath)
       if (resolvedJunctionTarget.toLocaleLowerCase('en-US') !== paths.targetPath.toLocaleLowerCase('en-US')) {

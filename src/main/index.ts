@@ -1,28 +1,49 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { lstat, readdir, realpath, rm } from 'node:fs/promises'
+import { lstat, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { promisify } from 'node:util'
+import { performance } from 'node:perf_hooks'
+import { inspect, promisify } from 'node:util'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
+  Menu,
   Notification,
   shell,
   type IpcMainInvokeEvent
 } from 'electron'
 import type { TempCleanResult, TempScanResult } from '../shared/quick-cleaner'
 import { DEFAULT_APP_SETTINGS, type AppSettings } from '../shared/app-settings'
+import type { FeedbackIssuePayload } from '../shared/feedback'
+import {
+  createGitHubIssueUrl,
+  GITHUB_ISSUE_URL,
+  MAX_GITHUB_ISSUE_URL_LENGTH,
+  maskWindowsUsernames
+} from '../shared/feedback-report'
 import type {
   DiskStorageNode,
   DiskStorageNodeRecord,
+  DiskStorageProgress,
   DiskStorageScanSummary,
   StorageCategory,
   StorageCategoryFileSummaries
 } from '../shared/disk-storage-analyzer'
+import type {
+  NativeContextMenuLabels,
+  NativeContextMenuAction,
+  NativeContextMenuTarget,
+  RemoveCategoryItemAction
+} from '../shared/native-context-menu'
+import { classifyStorageInventory, filterLargeFiles } from '../shared/disk-storage-analyzer'
 import { listDiskStorageLocations, scanDiskStorage } from './disk-storage-analyzer'
+import { classifyStorageInWorker } from './storage-classification'
+import { isProtectedPath } from './protected-paths'
+import { isKnownScanPath, normalizeWindowsPath } from './native-context-menu-paths'
 import {
   migrateDirectory,
   MigrationCancelledError,
@@ -51,15 +72,71 @@ import {
   undoApplicationLeftoverCleanup,
   scanOrphanLeftovers,
   cleanOrphanLeftovers,
-  undoOrphanCleanup
+  undoOrphanCleanup,
+  getKnownInstalledApplication
 } from './uninstaller'
-import { discoverModFolders } from './game-discovery'
+import { errorLog } from './error-log'
+import {
+  assertDiscansTestPath,
+  getDiscansTestRoot,
+  recordDiscansTestEvent
+} from './discans-test-scope.ts'
 
 const execFileAsync = promisify(execFile)
 const RECENT_FILE_AGE_MS = 24 * 60 * 60 * 1000
 const PREVIEW_LIMIT = 8
 const DISK_SCAN_CHUNK_SIZE = 8192
+const DISK_SCAN_YIELD_INTERVAL = 5_000
 const DISK_PROGRESS_SEND_INTERVAL_MS = 400
+const FEEDBACK_LABELS = new Set(['bug', 'enhancement', 'feedback'])
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+function formatLogArguments(args: unknown[]): string {
+  return args
+    .map((value) => {
+      if (value instanceof Error) return value.stack ?? `${value.name}: ${value.message}`
+      if (typeof value === 'string') return value
+      return inspect(value, { depth: 3, maxArrayLength: 30, maxStringLength: 2000 })
+    })
+    .join(' ')
+    .slice(0, 12_000)
+}
+
+function installErrorCapture(): void {
+  const originalError = console.error.bind(console)
+  const originalWarn = console.warn.bind(console)
+  console.error = (...args: unknown[]) => {
+    errorLog.add('error', 'console.error', formatLogArguments(args))
+    originalError(...args)
+  }
+  console.warn = (...args: unknown[]) => {
+    errorLog.add('warning', 'console.warn', formatLogArguments(args))
+    originalWarn(...args)
+  }
+
+  process.on('uncaughtExceptionMonitor', (error, origin) => {
+    errorLog.add('error', `uncaught exception (${origin})`, formatLogArguments([error]))
+  })
+}
+
+installErrorCapture()
+
+function registerInvokeHandler(
+  channel: string,
+  handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
+): void {
+  ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+    try {
+      return await handler(event, ...args)
+    } catch (error) {
+      errorLog.add('error', `ipc:${channel}`, formatLogArguments([error]))
+      throw error
+    }
+  })
+}
 
 function formatByteEstimate(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
@@ -91,10 +168,16 @@ let migrationCancelled = false
 let diskScanRunning = false
 let diskScanPaused = false
 let diskScanCancelled = false
+let activeScanOperations = 0
+const leftoverScanCancellations = new Map<string, () => void>()
 let mainWindow: BrowserWindow | undefined
+let autoUpdaterController: AutoUpdaterController | undefined
 let appSettings: AppSettings = DEFAULT_APP_SETTINGS
 let diskScanCache:
   | { scanId: string; summary: DiskStorageScanSummary; nodes: DiskStorageNode[] }
+  | undefined
+let latestDiskScanPaths:
+  | { scanId: string; paths: Set<string> }
   | undefined
 
 function notifyDiskScan(status: 'completed' | 'cancelled' | 'failed'): void {
@@ -392,138 +475,385 @@ async function emptyRecycleBin(window: BrowserWindow): Promise<'completed' | 'ca
   return 'completed'
 }
 
-async function openDiskItemInExplorer(value: unknown): Promise<void> {
-  if (
-    process.platform !== 'win32' ||
-    typeof value !== 'string' ||
-    !value.trim() ||
-    value.length > 32_767 ||
-    !path.isAbsolute(value)
-  ) {
-    throw new Error('Dosya Gezgini için yol geçersiz.')
-  }
-
-  let resolvedPath: string
-  let itemInfo
-  try {
-    const requestedInfo = await lstat(value)
-    if (requestedInfo.isSymbolicLink()) throw new Error('Sembolik bağlantı açılamaz.')
-    resolvedPath = await realpath(value)
-    itemInfo = await lstat(resolvedPath)
-  } catch (error) {
-    throw new Error(
-      `Dosya veya klasör açılamadı: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata'
-      }`
-    )
-  }
-
-  if (itemInfo.isDirectory()) {
-    const failure = await shell.openPath(resolvedPath)
-    if (failure) throw new Error(`Klasör Dosya Gezgini'nde açılamadı: ${failure}`)
-    return
-  }
-  if (!itemInfo.isFile()) throw new Error('Yol bir dosya veya klasör değil.')
-  shell.showItemInFolder(resolvedPath)
+interface ResolvedContextItem {
+  path: string
+  type: 'directory' | 'file'
+  sizeBytes: number | null
+  isSymbolicLink: boolean
 }
 
-function isWithinOrEqual(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate)
-  return (
-    relative === '' ||
-    (relative !== '..' &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative))
-  )
+function parseNativeContextMenuTarget(value: unknown): NativeContextMenuTarget {
+  if (typeof value !== 'object' || value === null || !('kind' in value)) {
+    throw new Error('Bağlam menüsü hedefi geçersiz.')
+  }
+  if (
+    value.kind === 'scan-item' &&
+    'path' in value &&
+    typeof value.path === 'string' &&
+    'scanId' in value &&
+    typeof value.scanId === 'string'
+  ) {
+    return { kind: 'scan-item', path: value.path, scanId: value.scanId }
+  }
+  if (
+    value.kind === 'application' &&
+    'appId' in value &&
+    typeof value.appId === 'string'
+  ) {
+    return { kind: 'application', appId: value.appId }
+  }
+  throw new Error('Bağlam menüsü hedefi geçersiz.')
 }
 
-async function removeCategoryItem(
-  value: unknown,
-  window: BrowserWindow
-): Promise<{ status: 'cancelled' | 'quarantined' | 'deleted'; recordId?: string }> {
-  if (
-    process.platform !== 'win32' ||
-    typeof value !== 'string' ||
-    !value.trim() ||
-    value.length > 32_767 ||
-    !path.isAbsolute(value)
-  ) {
-    throw new Error('Silinecek kategori öğesinin yolu geçersiz.')
+function readNativeContextMenuLabels(value: unknown): NativeContextMenuLabels {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('Bağlam menüsü metinleri geçersiz.')
+  }
+  const read = (key: keyof NativeContextMenuLabels): string => {
+    const text = Object.getOwnPropertyDescriptor(value, key)?.value
+    if (typeof text !== 'string' || !text.trim() || text.length > 160) {
+      throw new Error('Bağlam menüsü metinleri geçersiz.')
+    }
+    return text
+  }
+  return {
+    openLocation: read('openLocation'),
+    copyPath: read('copyPath'),
+    quarantine: read('quarantine'),
+    permanentlyDelete: read('permanentlyDelete'),
+    uninstall: read('uninstall'),
+    scanLeftovers: read('scanLeftovers'),
+    confirmTitle: read('confirmTitle'),
+    quarantineMessage: read('quarantineMessage'),
+    quarantineConfirm: read('quarantineConfirm'),
+    deleteMessage: read('deleteMessage'),
+    deleteConfirm: read('deleteConfirm'),
+    cancel: read('cancel')
+  }
+}
+
+function getKnownApplication(target: NativeContextMenuTarget) {
+  if (target.kind !== 'application') return null
+  const application = getKnownInstalledApplication(target.appId)
+  if (!application) {
+    throw new Error('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar deneyin.')
+  }
+  return application
+}
+
+async function resolveKnownContextItem(
+  target: NativeContextMenuTarget
+): Promise<ResolvedContextItem | null> {
+  if (process.platform !== 'win32') {
+    throw new Error('Bu işlem yalnızca Windows üzerinde kullanılabilir.')
   }
 
-  const requestedPath = path.resolve(value)
-  let resolvedPath: string
-  let itemType: 'directory' | 'file'
+  let requestedPath: string
+  if (target.kind === 'scan-item') {
+    if (
+      !target.path.trim() ||
+      target.path.length > 32_767 ||
+      !path.win32.isAbsolute(target.path) ||
+      !isKnownScanPath(latestDiskScanPaths, target.scanId, target.path)
+    ) {
+      throw new Error('Yol son disk taramasındaki bilinen öğelerden biri değil.')
+    }
+    requestedPath = path.win32.resolve(target.path)
+  } else {
+    const application = getKnownApplication(target)
+    if (!application?.installLocation) return null
+    if (
+      application.installLocation.length > 32_767 ||
+      !path.win32.isAbsolute(application.installLocation)
+    ) {
+      throw new Error('Uygulamanın kayıtlı yükleme yolu geçersiz.')
+    }
+    requestedPath = path.win32.resolve(application.installLocation)
+  }
+
   try {
-    const info = await lstat(requestedPath)
-    if (info.isSymbolicLink()) throw new Error('Sembolik bağlantılar buradan kaldırılamaz.')
-    if (!info.isDirectory() && !info.isFile()) {
+    const requestedInfo = await lstat(requestedPath)
+    const resolvedPath = await realpath(requestedPath)
+    if (
+      target.kind === 'scan-item' &&
+      !isKnownScanPath(latestDiskScanPaths, target.scanId, resolvedPath)
+    ) {
+      throw new Error('Yolun gerçek hedefi son disk taramasındaki bilinen öğelerden biri değil.')
+    }
+    const resolvedInfo = await lstat(resolvedPath)
+    if (!resolvedInfo.isDirectory() && !resolvedInfo.isFile()) {
       throw new Error('Yol bir dosya veya klasör değil.')
     }
-    resolvedPath = await realpath(requestedPath)
-    itemType = info.isDirectory() ? 'directory' : 'file'
+    return {
+      path: resolvedPath,
+      type: resolvedInfo.isDirectory() ? 'directory' : 'file',
+      sizeBytes: resolvedInfo.isFile() ? resolvedInfo.size : null,
+      isSymbolicLink: requestedInfo.isSymbolicLink()
+    }
   } catch (error) {
     throw new Error(
-      `Kategori öğesi doğrulanamadı: ${
+      `Dosya veya klasör doğrulanamadı: ${
         error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
       }`
     )
   }
+}
 
-  const driveRoot = path.parse(resolvedPath).root
+function isContextItemProtected(resolvedPath: string): boolean {
+  const driveRoot = path.win32.parse(resolvedPath).root
   const localAppData =
     process.env.LOCALAPPDATA ||
     process.env.APPDATA ||
     path.join(os.homedir(), 'AppData', 'Local')
-  const protectedRoots = [
-    driveRoot,
-    process.env.SystemRoot || path.join(driveRoot, 'Windows'),
-    app.getPath('userData'),
-    path.join(localAppData, 'Discans', 'Quarantine')
+  const systemRoot = process.env.SystemRoot || path.win32.join(driveRoot, 'Windows')
+  const systemDrive = path.win32.parse(systemRoot).root || driveRoot
+  return isProtectedPath(resolvedPath, {
+    systemRoot,
+    userData: app.getPath('userData'),
+    quarantineRoot: path.join(localAppData, 'Discans', 'Quarantine'),
+    userProfile: process.env.USERPROFILE || os.homedir(),
+    programFiles: [
+      process.env.ProgramFiles || path.win32.join(systemDrive, 'Program Files'),
+      process.env['ProgramFiles(x86)'] ||
+        path.win32.join(systemDrive, 'Program Files (x86)')
+    ],
+    programData: process.env.ProgramData || path.win32.join(systemDrive, 'ProgramData')
+  })
+}
+
+function invalidateKnownScanPath(targetPath: string): void {
+  if (!latestDiskScanPaths) return
+  const pathKey = normalizeWindowsPath(targetPath)
+  const descendantPrefix = pathKey.endsWith('\\') ? pathKey : `${pathKey}\\`
+  for (const knownPath of latestDiskScanPaths.paths) {
+    if (knownPath === pathKey || knownPath.startsWith(descendantPrefix)) {
+      latestDiskScanPaths.paths.delete(knownPath)
+    }
+  }
+}
+
+async function openDiskItemInExplorer(targetValue: unknown): Promise<void> {
+  const target = parseNativeContextMenuTarget(targetValue)
+  const item = await resolveKnownContextItem(target)
+  if (!item) throw new Error('Bu uygulama için yükleme yolu kayıtlı değil.')
+  shell.showItemInFolder(item.path)
+}
+
+async function copyKnownContextPath(targetValue: unknown): Promise<void> {
+  const target = parseNativeContextMenuTarget(targetValue)
+  const item = await resolveKnownContextItem(target)
+  if (!item) throw new Error('Bu uygulama için yükleme yolu kayıtlı değil.')
+  clipboard.writeText(item.path)
+}
+
+function getLargeFileExcludedRoots(): string[] {
+  const systemRoot = process.env.SystemRoot || 'C:\\Windows'
+  const systemDrive = path.parse(systemRoot).root || 'C:\\'
+  return [
+    systemRoot,
+    process.env.ProgramFiles || path.join(systemDrive, 'Program Files'),
+    process.env['ProgramFiles(x86)'] || path.join(systemDrive, 'Program Files (x86)'),
+    process.env.ProgramData || path.join(systemDrive, 'ProgramData')
   ]
-  if (protectedRoots.some((root) => isWithinOrEqual(path.resolve(root), resolvedPath))) {
+}
+
+async function quarantineLargeFile(
+  targetValue: unknown,
+  window: BrowserWindow
+): Promise<{ status: 'cancelled' | 'quarantined'; recordId?: string }> {
+  const target = parseNativeContextMenuTarget(targetValue)
+  if (target.kind !== 'scan-item') {
+    throw new Error('Büyük dosya seçimi geçersiz.')
+  }
+  const item = await resolveKnownContextItem(target)
+  if (!item || item.isSymbolicLink || item.type !== 'file') {
+    throw new Error('Yalnızca normal dosyalar karantinaya alınabilir.')
+  }
+  const resolvedPath = item.path
+  if (getDiscansTestRoot()) await assertDiscansTestPath(resolvedPath, 'Büyük dosya')
+  const fileInfo = await lstat(resolvedPath)
+  const installedApplications = (await listInstalledApplications()).applications.filter(
+    (application) => application.installationState === 'installed'
+  )
+  const candidate = {
+    name: path.basename(resolvedPath),
+    path: resolvedPath,
+    type: 'file' as const,
+    sizeBytes: fileInfo.size,
+    allocatedSizeBytes: fileInfo.size,
+    modifiedAt: fileInfo.mtimeMs
+  }
+  const isEligible = () =>
+    filterLargeFiles(
+      [candidate],
+      appSettings.largeFileThresholdMb * 1024 ** 2,
+      installedApplications,
+      getLargeFileExcludedRoots()
+    ).length === 1
+  if (!isEligible()) {
+    throw new Error('Dosya artık büyük dosya kurallarına uymuyor; lütfen taramayı yenileyin.')
+  }
+
+  if (isContextItemProtected(resolvedPath)) {
+    throw new Error('Sistem, uygulama ve karantina yolları büyük dosya listesinden kaldırılamaz.')
+  }
+
+  const confirmation = await dialog.showMessageBox(window, {
+    type: 'warning',
+    title: 'Dosyayı karantinaya al',
+    message: 'Bu dosya geri alınabilir şekilde karantinaya taşınacak.',
+    detail: `${resolvedPath}\n\nKalıcı silme bu işlemde kullanılamaz.`,
+    buttons: ['Karantinaya Al', 'Vazgeç'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  })
+  if (confirmation.response !== 0) return { status: 'cancelled' }
+
+  const currentItem = await resolveKnownContextItem(target)
+  if (!currentItem) throw new Error('Dosya tarama sırasında kaldırıldı.')
+  const currentInfo = await lstat(currentItem.path)
+  if (
+    currentItem.isSymbolicLink ||
+    !currentInfo.isFile() ||
+    currentItem.path !== resolvedPath ||
+    currentInfo.size !== fileInfo.size ||
+    currentInfo.mtimeMs !== fileInfo.mtimeMs
+  ) {
+    throw new Error('Dosya onay sırasında değişti; lütfen taramayı yenileyin.')
+  }
+  if (!isEligible()) {
+    throw new Error('Dosya artık büyük dosya kurallarına uymuyor; lütfen taramayı yenileyin.')
+  }
+
+  const record = await quarantineItems([{ path: resolvedPath, type: 'file' }])
+  invalidateKnownScanPath(resolvedPath)
+  return { status: 'quarantined', recordId: record.id }
+}
+
+async function removeCategoryItem(
+  targetValue: unknown,
+  window: BrowserWindow,
+  actionValue: unknown = 'choose',
+  labels?: NativeContextMenuLabels
+): Promise<{ status: 'cancelled' | 'quarantined' | 'deleted'; recordId?: string }> {
+  const target = parseNativeContextMenuTarget(targetValue)
+  const action: RemoveCategoryItemAction =
+    actionValue === 'quarantine' || actionValue === 'delete' ? actionValue : 'choose'
+  if (actionValue !== 'choose' && actionValue !== 'quarantine' && actionValue !== 'delete') {
+    throw new Error('Öğe kaldırma işlemi geçersiz.')
+  }
+  const item = await resolveKnownContextItem(target)
+  if (!item) throw new Error('Bu uygulama için yükleme yolu kayıtlı değil.')
+  if (item.isSymbolicLink) {
+    throw new Error('Sembolik bağlantılar buradan kaldırılamaz.')
+  }
+  const resolvedPath = item.path
+  if (getDiscansTestRoot()) await assertDiscansTestPath(resolvedPath, 'Kaldırılacak öğe')
+  const itemType = item.type
+  if (isContextItemProtected(resolvedPath)) {
     throw new Error('Sistem, uygulama veya karantina klasörleri kategori penceresinden kaldırılamaz.')
   }
 
   const useQuarantineFirst = appSettings.preferQuarantine
-  const buttons = useQuarantineFirst
-    ? ['Karantinaya Al', 'Kalıcı Olarak Sil', 'Vazgeç']
-    : ['Kalıcı Olarak Sil', 'Karantinaya Al', 'Vazgeç']
+  const buttons =
+    action === 'quarantine'
+      ? [labels?.quarantineConfirm ?? 'Karantinaya Al', labels?.cancel ?? 'Vazgeç']
+      : action === 'delete'
+        ? [labels?.deleteConfirm ?? 'Kalıcı Olarak Sil', labels?.cancel ?? 'Vazgeç']
+        : useQuarantineFirst
+          ? ['Karantinaya Al', 'Kalıcı Olarak Sil', 'Vazgeç']
+          : ['Kalıcı Olarak Sil', 'Karantinaya Al', 'Vazgeç']
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Öğe kaldırma onayı',
-    message: `${itemType === 'directory' ? 'Klasör' : 'Dosya'} kaldırılacak`,
-    detail:
-      `${resolvedPath}\n\n` +
-      'Klasör seçildiyse içeriğiyle birlikte işlenir. Karantina geri alınabilir; kalıcı silme geri alınamaz. ' +
-      'Paylaşılan oyun veya uygulama bileşenlerini kaldırmadığınızdan emin olun.',
+    title: labels?.confirmTitle ?? 'Öğe kaldırma onayı',
+    message:
+      action === 'quarantine'
+        ? labels?.quarantineMessage ?? 'Bu öğe geri alınabilir şekilde karantinaya taşınacak.'
+        : action === 'delete'
+          ? labels?.deleteMessage ?? 'Bu öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.'
+          : `${itemType === 'directory' ? 'Klasör' : 'Dosya'} kaldırılacak`,
+    detail: `${resolvedPath}\n\n${itemType === 'directory' ? 'Klasör içeriği de işlenir.' : ''}`,
     buttons,
     defaultId: buttons.length - 1,
-    cancelId: 2,
+    cancelId: buttons.length - 1,
     noLink: true
   })
 
-  if (confirmation.response === 2) return { status: 'cancelled' }
-  const quarantineSelected = useQuarantineFirst
-    ? confirmation.response === 0
-    : confirmation.response === 1
+  if (confirmation.response === buttons.length - 1) return { status: 'cancelled' }
+  const quarantineSelected =
+    action === 'quarantine' ||
+    (action === 'choose' &&
+      (useQuarantineFirst ? confirmation.response === 0 : confirmation.response === 1))
 
-  const currentInfo = await lstat(requestedPath)
+  const currentItem = await resolveKnownContextItem(target)
+  if (!currentItem) throw new Error('Öğe onay sırasında kaldırıldı.')
+  const currentInfo = await lstat(currentItem.path)
   if (
-    currentInfo.isSymbolicLink() ||
+    currentItem.isSymbolicLink ||
+    currentItem.path !== resolvedPath ||
     (itemType === 'directory' ? !currentInfo.isDirectory() : !currentInfo.isFile()) ||
-    (await realpath(requestedPath)) !== resolvedPath
+    isContextItemProtected(currentItem.path)
   ) {
     throw new Error('Öğe onay sırasında değişti; lütfen kategoriyi yeniden tarayın.')
   }
 
   if (quarantineSelected) {
     const record = await quarantineItems([{ path: resolvedPath, type: itemType }])
+    invalidateKnownScanPath(resolvedPath)
     return { status: 'quarantined', recordId: record.id }
   }
 
   await rm(resolvedPath, { recursive: itemType === 'directory', force: false })
+  invalidateKnownScanPath(resolvedPath)
   return { status: 'deleted' }
+}
+
+async function showNativeContextMenu(
+  targetValue: unknown,
+  labelsValue: unknown,
+  window: BrowserWindow
+): Promise<NativeContextMenuAction | null> {
+  const target = parseNativeContextMenuTarget(targetValue)
+  const labels = readNativeContextMenuLabels(labelsValue)
+  const application = getKnownApplication(target)
+  const item = await resolveKnownContextItem(target)
+  let selectedAction: NativeContextMenuAction | null = null
+  const canRemove =
+    item !== null &&
+    !item.isSymbolicLink &&
+    !isContextItemProtected(item.path)
+  const template: Electron.MenuItemConstructorOptions[] = []
+  if (item) {
+    template.push(
+      { label: labels.openLocation, click: () => { selectedAction = 'open' } },
+      { label: labels.copyPath, click: () => { selectedAction = 'copy' } }
+    )
+    if (canRemove) {
+      template.push(
+        { type: 'separator' },
+        { label: labels.quarantine, click: () => { selectedAction = 'quarantine' } },
+        { label: labels.permanentlyDelete, click: () => { selectedAction = 'delete' } }
+      )
+    }
+  }
+  if (application) {
+    if (template.length > 0) template.push({ type: 'separator' })
+    template.push(
+      { label: labels.uninstall, click: () => { selectedAction = 'uninstall' } },
+      { label: labels.scanLeftovers, click: () => { selectedAction = 'scan-leftovers' } }
+    )
+  }
+  if (template.length === 0) return null
+
+  const menu = Menu.buildFromTemplate(template)
+  const action = await new Promise<NativeContextMenuAction | null>((resolve) => {
+    menu.popup({
+      window,
+      callback: () => resolve(selectedAction)
+    })
+  })
+  return action
 }
 
 function createWindow(): BrowserWindow {

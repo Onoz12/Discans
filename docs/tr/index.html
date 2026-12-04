@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discans: PC oyuncuları için ücretsiz disk analiz aracı (Windows)</title>
+  <meta name="description" content="Discans, Windows 10 ve 11 için açık kaynaklı bir disk analiz aracıdır. Oyun kütüphanelerini inceleyin, oyunları kalıntılarıyla kaldırın, klasörleri başka sürücüye taşıyın ve Discans'ın karantinaya aldığı öğeleri geri yükleyin.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#0c1016">
+  <link rel="canonical" href="https://onoz12.github.io/Discans/tr/">
+  <link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/">
+  <link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/">
+  <link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/">
+  <link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/">
+  <link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/">
+  <link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/">
+  <link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Discans">
+  <meta property="og:title" content="Discans: PC oyuncuları için ücretsiz disk analiz aracı (Windows)">
+  <meta property="og:description" content="Hangi oyunların diskinizi doldurduğunu görün, kalıntıları temizleyin, oyun klasörlerini başka sürücüye taşıyın ve Discans'ın karantinaya aldığı öğeleri geri alın.">
+  <meta property="og:url" content="https://onoz12.github.io/Discans/tr/">
+  <meta property="og:image" content="https://onoz12.github.io/Discans/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Discans",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11",
+    "license": "https://github.com/Onoz12/Discans/blob/main/LICENSE",
+    "inLanguage": "tr",
+    "description": "PC oyuncuları için disk alanı aracı: oyun kütüphanesi treemap görünümü, kalıntı taramalı kaldırıcı, SHA-256 doğrulamalı sürücü taşıma ve Discans karantinası.",
+    "url": "https://onoz12.github.io/Discans/tr/",
+    "downloadUrl": "https://github.com/Onoz12/Discans/releases/latest",
+    "author": {
+      "@type": "Person",
+      "name": "Onoz12",
+      "url": "https://github.com/Onoz12"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">İçeriğe geç</a>
+
+  <div class="lang-banner" data-lang-banner hidden>
+    <div class="wrap lang-banner-inner">
+      <p class="lang-banner-text" data-lang-banner-text></p>
+      <div class="lang-banner-actions">
+        <a class="btn btn-primary btn-xs" href="./" data-lang-banner-go></a>
+        <button type="button" class="btn btn-ghost btn-xs" data-lang-banner-dismiss>Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <header class="top">
+      <a class="mark" href="./" aria-label="Discans ana sayfa">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="15" height="26" rx="1.5" fill="#3d5028"/><rect x="20" y="3" width="9" height="12" rx="1.5" fill="#2f3b4d"/><rect x="20" y="17" width="9" height="7" rx="1.5" fill="#245467"/><rect x="20" y="26" width="9" height="3" rx="1.5" fill="#b6f04a"/></svg>
+        Discans
+      </a>
+      <div class="top-tools">
+        <nav class="nav" aria-label="Ana gezinme">
+          <a href="#features">Özellikler</a>
+          <a href="#screenshots">Ekran Görüntüleri</a>
+          <a href="#safety">Doğrulama</a>
+          <a href="#faq">SSS</a>
+          <a href="https://github.com/Onoz12/Discans">GitHub</a>
+          <a class="btn btn-ghost" href="https://buymeacoffee.com/onoz12">Destek Ol</a>
+          <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-download>İndir</a>
+        </nav>
+        <div class="lang-menu" data-lang-menu>
+          <button type="button" class="lang-trigger" data-lang-trigger aria-expanded="false" aria-haspopup="true" aria-label="Dil">
+            <img class="lang-flag" src="../assets/flags/tr.svg" width="18" height="12" alt="">
+            <span>Türkçe</span>
+            <svg class="lang-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <ul class="lang-list" data-lang-list hidden>
+            <li><a class="lang-option" href="../" lang="en" hreflang="en"><img class="lang-flag" src="../assets/flags/en.svg" width="18" height="12" alt=""><span>English</span></a></li>
+            <li><a class="lang-option" href="../tr/" lang="tr" hreflang="tr" aria-current="page"><img class="lang-flag" src="../assets/flags/tr.svg" width="18" height="12" alt=""><span>Türkçe</span></a></li>
+            <li><a class="lang-option" href="../de/" lang="de" hreflang="de"><img class="lang-flag" src="../assets/flags/de.svg" width="18" height="12" alt=""><span>Deutsch</span></a></li>
+            <li><a class="lang-option" href="../fr/" lang="fr" hreflang="fr"><img class="lang-flag" src="../assets/flags/fr.svg" width="18" height="12" alt=""><span>Français</span></a></li>
+            <li><a class="lang-option" href="../es/" lang="es" hreflang="es"><img class="lang-flag" src="../assets/flags/es.svg" width="18" height="12" alt=""><span>Español</span></a></li>
+            <li><a class="lang-option" href="../ru/" lang="ru" hreflang="ru"><img class="lang-flag" src="../assets/flags/ru.svg" width="18" height="12" alt=""><span>Русский</span></a></li>
+          </ul>
+        </div>
+      </div>
+    </header>
+  </div>
+
+  <main id="main">
+    <div class="wrap hero">
+      <div class="hero-copy">
+        <h1>PC oyuncuları için ücretsiz disk analiz aracı</h1>
+        <p class="lede">Oyunlarınızın Windows ve oyun kütüphanelerinde ne kadar yer kapladığını görün. Oyunları kalıntı temizliğiyle kaldırın veya yeniden indirmeden başka sürücüye taşıyın.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-download>Windows için İndir</a>
+          <a class="btn btn-ghost" href="https://github.com/Onoz12/Discans">GitHub'da Kaynağı Gör</a>
+        </div>
+        <div class="download-meta">
+          <p class="download-notes">
+            <a href="https://github.com/Onoz12/Discans/releases/latest" data-release-notes>Sürüm notları</a>
+            <span aria-hidden="true">·</span>
+            <span>Kurulum dosyası kod imzalı değildir.</span>
+          </p>
+          <p class="facts" data-facts>Windows 10 ve 11, 64-bit. Ücretsiz ve açık kaynak (MIT Lisansı).</p>
+        </div>
+      </div>
+
+      <figure class="shot shot-hero">
+        <a class="shot-link" href="../assets/treemap.webp" target="_blank" rel="noopener" aria-label="Tam boyutlu disk haritası görselini aç">
+          <img src="../assets/treemap.webp" width="1458" height="475" alt="C: sürücüsünün treemap görünümü. Steam, Riot Games, Users ve Windows klasörleri disk kullanımına göre iç içe dikdörtgenler halinde çizilmiş; kütüphanelerin içinde Counter-Strike, A Way Out, League of Legends ve Teamfight Tactics oyunları açılmış durumda.">
+        </a>
+        <figcaption>Discans ile taranan bir oyun bilgisayarının C: sürücüsü. Oyun kütüphaneleri tek tek oyunlara kadar açılır.</figcaption>
+      </figure>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Oyun kütüphanenize göre tasarlandı</h2>
+        <p class="intro">Standart disk araçları ham klasörlerde durur. Discans oyunlarınızı öne çıkarır, kalıntı temizliğini harici kaldırıcılardan ayırır ve büyük klasörleri sürücüler arasında taşır. Blok renkleri uygulamayla aynıdır: analiz için yeşil, temizlik için gri, koruma için mavi.</p>
+
+        <div class="tiles">
+          <article class="tile analyze t-map">
+            <span class="kind">Analiz</span>
+            <h3>Oyun kütüphanesi disk haritası</h3>
+            <p>Her klasörü mantıksal boyut veya ayrılmış alana göre ölçeklenmiş bloklar halinde görün. Otomatik derinlik; Steam, Epic Games, GOG Galaxy, Origin/EA, Ubisoft Game Launcher ve Riot Games gibi oyun kütüphanelerini tek tek oyunlara kadar açar ve orada durur (en fazla 7 görsel seviye).</p>
+          </article>
+          <article class="tile clean t-uninstall">
+            <span class="kind">Temizlik</span>
+            <h3>Oyun ve uygulama kaldırıcı</h3>
+            <p>Windows kaldırma kayıtlarını mağazalardan bulunan oyunlarla birlikte listeler. Arayın, filtreleyin, boyuta göre sıralayın, kayıtlı kaldırma komutunu inceleyin ve shell olmadan çalıştırın. Oyunun kendi kaldırıcısı ayrı çalışır; onun sildiği verileri (kayıt dosyaları dahil) Discans geri yükleyemez.</p>
+          </article>
+          <article class="tile clean t-left">
+            <span class="kind">Temizlik</span>
+            <h3>Kalıntı ve yetim taraması</h3>
+            <p>Kaldırma sonrası — veya daha önce kaldırılmış programlar için — seçilebilir tarama derinliğiyle kalan klasörleri ve kayıt defteri girdilerini tarayın. Başka bir yayıncının oyunu kaldırılırken NVIDIA, AMD, Intel, DirectX ve Visual C++ gibi ortak sürücü ve çalışma zamanı klasörleri hariç tutulur.</p>
+          </article>
+          <article class="tile protect t-quarantine">
+            <span class="kind">Koruma</span>
+            <h3>Geri alınabilir karantina</h3>
+            <p>Geri yükleme yalnızca Discans'ın karantinaya taşıdığı öğeler (temizlenen kalıntılar, geçici dosyalar, Discans üzerinden kaldırılan öğeler ve kaldırma öncesi kayıt defteri yedekleri) için çalışır. Oyunun kendi kaldırıcısının sildiği dosyalar, Çöp Kutusu boşaltmaları veya kalıcı silmeler geri alınamaz.</p>
+          </article>
+          <article class="tile protect t-move">
+            <span class="kind">Koruma</span>
+            <h3>Oyunları başka sürücüye taşıma</h3>
+            <p>Dolu bir SSD'deki oyun klasörünü başka bir yerel sürücüye taşıyın. Discans klasörü kopyalar, her dosyayı SHA-256 ve envanter kontrolüyle doğrular, ardından başlatıcıların çalışmaya devam etmesi için eski konumda bir Windows Directory Junction bağlantısı bırakır. Bir adım başarısız olursa veya iptal ederseniz orijinal klasör geri yüklenir.</p>
+          </article>
+          <article class="tile analyze t-big">
+            <span class="kind">Analiz</span>
+            <h3>Büyük dosyalar ve hızlı temizlik</h3>
+            <p>Belirlediğiniz eşiğin (100 MB - 2 GB) üzerindeki videoları, arşivleri, disk kalıplarını ve kurulum dosyalarını listeler; üst çubuktan Windows geçici dosyalarını temizleme (karantina destekli) ve Çöp Kutusunu boşaltma işlemleri sunar.</p>
+          </article>
+        </div>
+
+        <p class="langs">Türkçe, İngilizce, Almanca, Fransızca, İspanyolca ve Rusça dillerinde kullanılabilir. MIT Lisansı ile açık kaynaklıdır; güncellemeler GitHub Releases üzerinden gelir.</p>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <div class="wrap">
+        <h2>Ekran Görüntüleri</h2>
+        <p class="intro">Windows'ta Discans arayüzü: sürücü özeti, etkileşimli treemap, oyun kaldırıcı, karantina geri alma ve ayarlar. Tam boyutta açmak için görsellere dokunun.</p>
+
+        <div class="shots">
+          <figure class="shot shot-wide">
+            <a class="shot-link" href="../assets/screenshots/dashboard.jpg" target="_blank" rel="noopener" aria-label="Tam boyutlu ekran görüntüsünü aç: Genel Bakış / Disk Analizi:">
+              <img src="../assets/screenshots/dashboard.jpg" width="1024" height="547" loading="lazy" alt="C: sürücüsünü %82 dolu (382,5 GB kullanılan, 82,3 GB boş) gösteren Discans Genel Bakış / Disk Analizi ekranı; Games (A Way Out, Brawlhalla, Counter-Strike 2 ve Deadlock dahil 179,4 GB), Game mods and tools, Microsoft applications, Applications ve Large files and media kartları ile oyunların %55,7 paya sahip olduğunu gösteren disk alanı dağılım çubuğu.">
+            </a>
+            <figcaption><strong>Genel Bakış / Disk Analizi:</strong> Oyunların, masaüstü uygulamaların, Microsoft bileşenlerinin ve büyük dosyaların sürücüde ne kadar yer kapladığını kategori bazında özetler.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/treemap.png" target="_blank" rel="noopener" aria-label="Tam boyutlu ekran görüntüsünü aç: Etkileşimli treemap:">
+              <img src="../assets/screenshots/treemap.png" width="1024" height="535" loading="lazy" alt="620.732 dosya ve 82.809 klasör genelinde 322,0 GB kullanımı gösteren Discans treemap görünümü; Otomatik iç içe derinlik ayarıyla Steam ve Riot Games kütüphaneleri Counter-Strike Global Offensive, Deadlock, A Way Out, League of Legends ve Teamfight Tactics klasörlerine kadar açılmış durumda.">
+            </a>
+            <figcaption><strong>Etkileşimli treemap:</strong> Otomatik derinlik ayarı Steam ve Riot Games kütüphanelerini tek tek oyunlara kadar açarken sistem klasörlerini sade tutar.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/uninstaller.jpg" target="_blank" rel="noopener" aria-label="Tam boyutlu ekran görüntüsünü aç: Uygulama ve Oyun Kaldırıcı:">
+              <img src="../assets/screenshots/uninstaller.jpg" width="1024" height="717" loading="lazy" alt="187 yüklü öğeyi listeleyen Discans Uygulama ve Oyun Kaldırıcı ekranı; arama kutusu, boyuta göre sıralama, Kalıntı Dosyaları Bul düğmesi, kategori filtreleri ve Oyunlar (Counter-Strike 2, League of Legends, Deadlock, A Way Out, Teamfight Tactics, Brawlhalla), Modlar ve araçlar, Microsoft bileşenleri ile Uygulamalar sütunları.">
+            </a>
+            <figcaption><strong>Uygulama ve Oyun Kaldırıcı:</strong> Yüklü oyun ve programları arayın, filtreleyin, boyuta göre sıralayın, kaldırma komutlarını inceleyin ve kalıntıları tarayın.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/quarantine.jpg" target="_blank" rel="noopener" aria-label="Tam boyutlu ekran görüntüsünü aç: Karantina / Geri Alma:">
+              <img src="../assets/screenshots/quarantine.jpg" width="1024" height="697" loading="lazy" alt="Üç öğe içeren bir karantina kaydını (Risk of Rain 2 AppData klasörü, masaüstü URL kısayolu ve Epic Games kaldırma kayıt defteri anahtarı) Geri Al ve Kalıcı Sil düğmeleriyle birlikte gösteren Discans Karantina / Geri Alma ekranı.">
+            </a>
+            <figcaption><strong>Karantina / Geri Alma:</strong> Discans tarafından taşınan dosya, kısayol ve kayıt defteri yedeklerini siz Geri Al veya Kalıcı Sil diyene kadar saklar.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/settings.jpg" target="_blank" rel="noopener" aria-label="Tam boyutlu ekran görüntüsünü aç: Ayarlar:">
+              <img src="../assets/screenshots/settings.jpg" width="1024" height="740" loading="lazy" alt="Dil (English), Tarama ve Performans (Otomatik birim, Mantıksal boyut, 500 MB büyük dosya eşiği), Kaldırma ve Kalıntı Temizliği (kayıt defteri yedeği, silinen öğeleri karantinaya gönderme, Süresiz saklama) ve otomatik güncelleme denetimi seçeneklerini gösteren Discans Ayarlar ekranı.">
+            </a>
+            <figcaption><strong>Ayarlar:</strong> Arayüz dilini, boyut birimini, büyük dosya eşiğini, kalıntı tarama derinliğini, karantina saklama süresini ve güncelleme denetimlerini yapılandırın.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety">
+      <div class="wrap safety">
+        <div>
+          <h2>Çalıştırmadan önce kontrol edin</h2>
+          <p class="intro">Discans dosya kaldırır, kaldırıcıları başlatır ve sürücüler arasında junction bağlantıları oluşturur; bu yüzden her adım kaynak kodda incelenebilir.</p>
+        </div>
+        <dl>
+          <dt>Kaynak kodu ve MIT Lisansı</dt>
+          <dd>Tüm kaynak kod <a href="https://github.com/Onoz12/Discans/blob/main/LICENSE">MIT Lisansı</a> altında <a href="https://github.com/Onoz12/Discans">GitHub</a> üzerinde açıktır. İnceleyebilir, kendiniz derleyebilir veya sorun bildirebilirsiniz.</dd>
+
+          <dt>Sağlama toplamları (SHA-256)</dt>
+          <dd>Her sürüm kurulum dosyasının SHA-256 özetini içerir. İndirdiğiniz dosyayı PowerShell'de doğrulayın:<pre><code>Get-FileHash .\<span data-installer>Discans-Setup-x.y.z.exe</span> -Algorithm SHA256</code></pre></dd>
+
+          <dt>Henüz kod imzalı değil</dt>
+          <dd>Windows kurulum dosyası imzasız olduğu için Windows SmartScreen tanınmayan uygulama uyarısı gösterebilir. SHA-256 özetini doğruladıktan sonra Ek bilgi ve Yine de çalıştır adımlarını izleyin.</dd>
+
+          <dt>Yönetici izinleri</dt>
+          <dd>Korumalı klasörleri okumak, uygulama kaldırıcılarını başlatmak ve sürücü taşıma sırasında Directory Junction oluşturmak için açılışta istenir.</dd>
+
+          <dt>Onay ve karantina sınırları</dt>
+          <dd>Kaldırma, kalıntı silme ve sürücü taşıma işlemleri değişiklik yapmadan önce onayınızı ister. Karantina geri alma yalnızca Discans'ın karantinaya aldığı öğeleri kapsar; harici kaldırıcıların sildiği dosyaları kapsamaz.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Sorular</h2>
+        <div class="faq">
+          <details>
+            <summary>Oyunlarımı veya kayıt dosyalarımı siler mi?</summary>
+            <p>Discans yalnızca sizin seçip onayladığınız öğeleri kaldırır. Karantina geri alma özelliği yalnızca Discans'ın karantinaya taşıdığı öğeler (temizlenen kalıntılar, geçici dosyalar, Discans üzerinden kaldırılan öğeler ve kaldırma öncesi kayıt defteri yedekleri) için geçerlidir. Bir oyunun kendi kaldırıcısı ayrı çalışır; bu harici kaldırıcının sildiği oyun veya kayıt dosyalarını Discans geri yükleyemez.</p>
+          </details>
+          <details>
+            <summary>Bir oyunu başka sürücüye taşıma nasıl çalışır?</summary>
+            <p>Discans seçtiğiniz klasörü farklı bir yerel sürücüye kopyalar, her dosyayı SHA-256 ile doğrular ve eski klasör yerine yeni konumu gösteren bir Windows Directory Junction oluşturur; bir adım başarısız olursa veya iptal ederseniz orijinal klasörü geri yükler. Halihazırda junction veya sembolik bağlantı olan klasörler taşınmaz.</p>
+          </details>
+          <details>
+            <summary>Hangi oyunları bulur?</summary>
+            <p><strong>Algılama:</strong> Discans Windows kaldırma kayıtlarını okur ve Steam (kayıt defteri yolu ve libraryfolders.vdf üzerinden yapılandırılmış Steam kütüphaneleri), Epic Games (Epic başlatıcı bildirim dosyaları), GOG, Xbox (C:\XboxGames), EA, Ubisoft, Battle.net ve Riot Games mağazalarındaki oyunları bulur. Steam ve Epic Games dışındaki mağazalar yalnızca varsayılan Windows klasörlerinde aranır.<br><strong>Kaldırma:</strong> Kaldırıcı başlatma işlemi, Windows kayıt defterinde geçerli kaldırma komutu (.exe veya msiexec) bulunan kayıtlar için desteklenir. Windows kaldırma kaydı olmayan mağaza oyunlarında yerleşik kaldırma düğmesi yer almaz; bunun yerine kurulum klasörünü açabilir veya kalıntı taraması yapabilirsiniz.<br><strong>Taşıma:</strong> Disk Taşıma, seçtiğiniz herhangi bir normal yerel klasörü iki farklı yerel sürücü arasında taşır ve mağaza algılamasına bağlı değildir.</p>
+          </details>
+          <details>
+            <summary>Kurulum dosyasını çalıştırırken Windows neden uyarı veriyor?</summary>
+            <p>Discans henüz kod imzalı değildir, bu nedenle SmartScreen uyarı gösterebilir. Çalıştırmadan önce SHA-256 özetini sürüm notlarındaki değerle karşılaştırın.</p>
+          </details>
+          <details>
+            <summary>Uygulama nereye bağlanır?</summary>
+            <p>Kurulu Windows sürümleri, otomatik denetim açıksa açılıştan 10 saniye sonra ve altı saatte bir GitHub Releases üzerinden güncelleme kontrolü yapar; İndir düğmesine bastığınızda güncellemeyi indirir. Geri Bildirim düğmesi ise açmayı seçtiğinizde tarayıcınızda önceden doldurulmuş bir GitHub sorunu hazırlar.</p>
+          </details>
+          <details>
+            <summary>Nasıl güncellenir?</summary>
+            <p>0.1.1 sürümü GitHub Releases üzerinden yeni sürümleri denetler ve indirme/kurulum öncesi size sorar; aktif bir tarama veya sürücü taşıma varsa kurulum bekletilir. 0.1.0 kullanıyorsanız son sürümü bir kez elle kurun.</p>
+          </details>
+          <details>
+            <summary>Hata bildirimi veya özellik önerisi nereye yapılır?</summary>
+            <p>Uygulama içindeki Geri Bildirim düğmesini kullanın veya <a href="https://github.com/Onoz12/Discans/issues/new">GitHub'da bir issue açın</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="download-dialog" class="dl-dialog" aria-labelledby="download-dialog-title">
+    <div class="dl-body">
+      <div class="dl-head">
+        <h2 id="download-dialog-title">Windows için Discans İndir</h2>
+        <button type="button" class="dl-close" data-dialog-close aria-label="İndirme penceresini kapat">&times;</button>
+      </div>
+      <dl class="dl-meta">
+        <div class="dl-meta-row">
+          <dt>Sürüm</dt>
+          <dd data-dialog-version>GitHub'daki son sürüm</dd>
+        </div>
+        <div class="dl-meta-row">
+          <dt>Dosya boyutu</dt>
+          <dd data-dialog-size>GitHub Releases üzerinde gösterilir</dd>
+        </div>
+        <div class="dl-meta-row">
+          <dt>İmza</dt>
+          <dd>Kurulum dosyası kod imzalı değildir.</dd>
+        </div>
+      </dl>
+      <div class="sha-row" data-sha256-wrap hidden>
+        <span class="sha-label">SHA-256:</span>
+        <code class="sha-code" data-sha256></code>
+        <button type="button" class="btn btn-ghost btn-xs" data-copy-sha256>Kopyala</button>
+      </div>
+      <p class="dl-note">Not: Karantina geri yükleme yalnızca Discans'ın karantinaya taşıdığı öğeler için geçerlidir; oyunun kendi kaldırıcısı ayrı çalışır ve sildiği dosyalar (kayıtlar dahil) geri yüklenemez.</p>
+      <div class="dl-actions">
+        <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-dialog-download>Kurulum dosyasını indir</a>
+        <a class="btn btn-ghost" href="https://github.com/Onoz12/Discans/releases/latest" data-release-notes>Sürüm notları</a>
+      </div>
+    </div>
+  </dialog>
+
+  <footer>
+    <div class="wrap">
+      <div class="row">
+        <a href="https://github.com/Onoz12/Discans">GitHub Kaynak Kodu</a>
+        <a href="https://github.com/Onoz12/Discans/releases">Tüm sürümler</a>
+        <a href="https://github.com/Onoz12/Discans/blob/main/LICENSE">MIT Lisansı</a>
+        <a href="https://github.com/Onoz12/Discans/issues">Sorunlar</a>
+        <a class="btn btn-ghost" href="https://buymeacoffee.com/onoz12">Destek Ol</a>
+      </div>
+      <p>Onoz12 tarafından geliştirildi ve MIT Lisansı ile yayımlandı. Discans; Valve, Epic Games, Riot Games, GOG, EA, Ubisoft, Blizzard, Microsoft veya NVIDIA ile bağlantılı değildir. Ürün adları sahiplerine aittir.</p>
+    </div>
+  </footer>
+
+  <script src="../site.js" defer></script>
+</body>
+</html>

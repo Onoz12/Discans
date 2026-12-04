@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discans : analyseur de disque gratuit pour joueurs PC (Windows)</title>
+  <meta name="description" content="Discans est un analyseur de disque open source pour joueurs PC sous Windows 10 et 11. Explorez vos bibliothèques de jeux, nettoyez les résidus, déplacez des dossiers vers un autre disque et restaurez les éléments mis en quarantaine par Discans.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#0c1016">
+  <link rel="canonical" href="https://onoz12.github.io/Discans/fr/">
+  <link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/">
+  <link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/">
+  <link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/">
+  <link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/">
+  <link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/">
+  <link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/">
+  <link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Discans">
+  <meta property="og:title" content="Discans : analyseur de disque gratuit pour joueurs PC (Windows)">
+  <meta property="og:description" content="Voyez quels jeux remplissent votre disque, nettoyez les résidus, déplacez des dossiers de jeux vers un autre lecteur et restaurez ce que Discans a placé en quarantaine.">
+  <meta property="og:url" content="https://onoz12.github.io/Discans/fr/">
+  <meta property="og:image" content="https://onoz12.github.io/Discans/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Discans",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11",
+    "license": "https://github.com/Onoz12/Discans/blob/main/LICENSE",
+    "inLanguage": "fr",
+    "description": "Outil d'espace disque pour joueurs PC : carte treemap des bibliothèques de jeux, désinstalleur avec scan des résidus, migration entre lecteurs vérifiée par SHA-256 et quarantaine Discans.",
+    "url": "https://onoz12.github.io/Discans/fr/",
+    "downloadUrl": "https://github.com/Onoz12/Discans/releases/latest",
+    "author": {
+      "@type": "Person",
+      "name": "Onoz12",
+      "url": "https://github.com/Onoz12"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Aller au contenu</a>
+
+  <div class="lang-banner" data-lang-banner hidden>
+    <div class="wrap lang-banner-inner">
+      <p class="lang-banner-text" data-lang-banner-text></p>
+      <div class="lang-banner-actions">
+        <a class="btn btn-primary btn-xs" href="./" data-lang-banner-go></a>
+        <button type="button" class="btn btn-ghost btn-xs" data-lang-banner-dismiss>Fermer</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <header class="top">
+      <a class="mark" href="./" aria-label="Accueil Discans">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="15" height="26" rx="1.5" fill="#3d5028"/><rect x="20" y="3" width="9" height="12" rx="1.5" fill="#2f3b4d"/><rect x="20" y="17" width="9" height="7" rx="1.5" fill="#245467"/><rect x="20" y="26" width="9" height="3" rx="1.5" fill="#b6f04a"/></svg>
+        Discans
+      </a>
+      <div class="top-tools">
+        <nav class="nav" aria-label="Navigation principale">
+          <a href="#features">Fonctions</a>
+          <a href="#screenshots">Captures</a>
+          <a href="#safety">Vérification</a>
+          <a href="#faq">FAQ</a>
+          <a href="https://github.com/Onoz12/Discans">GitHub</a>
+          <a class="btn btn-ghost" href="https://buymeacoffee.com/onoz12">Soutenir</a>
+          <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-download>Télécharger</a>
+        </nav>
+        <div class="lang-menu" data-lang-menu>
+          <button type="button" class="lang-trigger" data-lang-trigger aria-expanded="false" aria-haspopup="true" aria-label="Langue">
+            <img class="lang-flag" src="../assets/flags/fr.svg" width="18" height="12" alt="">
+            <span>Français</span>
+            <svg class="lang-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <ul class="lang-list" data-lang-list hidden>
+            <li><a class="lang-option" href="../" lang="en" hreflang="en"><img class="lang-flag" src="../assets/flags/en.svg" width="18" height="12" alt=""><span>English</span></a></li>
+            <li><a class="lang-option" href="../tr/" lang="tr" hreflang="tr"><img class="lang-flag" src="../assets/flags/tr.svg" width="18" height="12" alt=""><span>Türkçe</span></a></li>
+            <li><a class="lang-option" href="../de/" lang="de" hreflang="de"><img class="lang-flag" src="../assets/flags/de.svg" width="18" height="12" alt=""><span>Deutsch</span></a></li>
+            <li><a class="lang-option" href="../fr/" lang="fr" hreflang="fr" aria-current="page"><img class="lang-flag" src="../assets/flags/fr.svg" width="18" height="12" alt=""><span>Français</span></a></li>
+            <li><a class="lang-option" href="../es/" lang="es" hreflang="es"><img class="lang-flag" src="../assets/flags/es.svg" width="18" height="12" alt=""><span>Español</span></a></li>
+            <li><a class="lang-option" href="../ru/" lang="ru" hreflang="ru"><img class="lang-flag" src="../assets/flags/ru.svg" width="18" height="12" alt=""><span>Русский</span></a></li>
+          </ul>
+        </div>
+      </div>
+    </header>
+  </div>
+
+  <main id="main">
+    <div class="wrap hero">
+      <div class="hero-copy">
+        <h1>Un analyseur de disque gratuit pour joueurs PC</h1>
+        <p class="lede">Visualisez l'espace occupé par vos jeux sous Windows et dans vos bibliothèques. Nettoyez les résidus après désinstallation ou déplacez des dossiers de jeux vers un autre lecteur sans retélécharger.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-download>Télécharger pour Windows</a>
+          <a class="btn btn-ghost" href="https://github.com/Onoz12/Discans">Voir le code sur GitHub</a>
+        </div>
+        <div class="download-meta">
+          <p class="download-notes">
+            <a href="https://github.com/Onoz12/Discans/releases/latest" data-release-notes>Notes de version</a>
+            <span aria-hidden="true">·</span>
+            <span>L'installateur n'est pas signé numériquement.</span>
+          </p>
+          <p class="facts" data-facts>Windows 10 et 11, 64 bits. Gratuit et open source (licence MIT).</p>
+        </div>
+      </div>
+
+      <figure class="shot shot-hero">
+        <a class="shot-link" href="../assets/treemap.webp" target="_blank" rel="noopener" aria-label="Ouvrir l'image de la carte disque en taille réelle">
+          <img src="../assets/treemap.webp" width="1458" height="475" alt="Treemap du lecteur C:. Les dossiers Steam, Riot Games, Users et Windows apparaissent sous forme de rectangles proportionnels à l'espace utilisé, avec Counter-Strike, A Way Out, League of Legends et Teamfight Tactics ouverts dans leurs bibliothèques.">
+        </a>
+        <figcaption>Le lecteur C: d'un PC de jeu analysé par Discans. Les bibliothèques s'ouvrent jusqu'aux jeux individuels.</figcaption>
+      </figure>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Pensé pour votre bibliothèque de jeux</h2>
+        <p class="intro">Les outils génériques s'arrêtent aux dossiers bruts. Discans met vos jeux en avant, sépare le nettoyage des résidus des désinstalleurs externes et déplace les gros dossiers vers un autre disque. Les couleurs suivent l'application : vert pour l'analyse, gris pour le nettoyage, bleu pour la protection.</p>
+
+        <div class="tiles">
+          <article class="tile analyze t-map">
+            <span class="kind">Analyser</span>
+            <h3>Carte disque des bibliothèques de jeux</h3>
+            <p>Affichez chaque dossier selon sa taille logique ou l'espace alloué. L'imbrication automatique ouvre les bibliothèques — Steam, Epic Games, GOG Galaxy, Origin/EA, Ubisoft Game Launcher et Riot Games — jusqu'à chaque jeu puis s'arrête (jusqu'à 7 niveaux visuels).</p>
+          </article>
+          <article class="tile clean t-uninstall">
+            <span class="kind">Nettoyer</span>
+            <h3>Désinstalleur de jeux et d'apps</h3>
+            <p>Liste les entrées de désinstallation Windows avec les jeux détectés dans les boutiques. Recherchez, filtrez, triez par taille, vérifiez la commande de désinstallation et lancez-la sans shell. Le désinstalleur du jeu s'exécute séparément ; ce qu'il supprime (sauvegardes incluses) ne peut pas être restauré par Discans.</p>
+          </article>
+          <article class="tile clean t-left">
+            <span class="kind">Nettoyer</span>
+            <h3>Analyse des résidus et orphelins</h3>
+            <p>Après une désinstallation — ou pour d'anciens programmes déjà retirés — recherchez les dossiers et clés de registre restants selon la profondeur choisie. Les dossiers partagés de pilotes et runtimes (NVIDIA, AMD, Intel, DirectX, Visual C++) sont exclus pour les titres d'autres éditeurs.</p>
+          </article>
+          <article class="tile protect t-quarantine">
+            <span class="kind">Protéger</span>
+            <h3>Quarantaine réversible</h3>
+            <p>La restauration concerne uniquement les éléments déplacés en quarantaine par Discans lui-même (résidus nettoyés, fichiers temporaires, éléments retirés via Discans et sauvegardes de registre avant désinstallation). Les suppressions faites par le désinstalleur d'un jeu, la Corbeille vidée ou les suppressions définitives ne sont pas restaurables.</p>
+          </article>
+          <article class="tile protect t-move">
+            <span class="kind">Protéger</span>
+            <h3>Déplacer des jeux vers un autre disque</h3>
+            <p>Déplacez un dossier de jeu d'un SSD plein vers un autre lecteur local. Discans copie les fichiers, vérifie chacun via SHA-256 et contrôle l'inventaire, puis crée une jonction de répertoire Windows à l'emplacement d'origine. En cas d'erreur ou d'annulation, le dossier d'origine est rétabli.</p>
+          </article>
+          <article class="tile analyze t-big">
+            <span class="kind">Analyser</span>
+            <h3>Gros fichiers et nettoyage rapide</h3>
+            <p>Liste vidéos, archives, images disque et installateurs au-dessus d'un seuil réglable (100 Mo à 2 Go), avec des actions d'en-tête pour nettoyer les fichiers temporaires Windows (via quarantaine si activée) ou vider la Corbeille.</p>
+          </article>
+        </div>
+
+        <p class="langs">Disponible en français, anglais, turc, allemand, espagnol et russe. Open source sous licence MIT ; mises à jour via GitHub Releases.</p>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <div class="wrap">
+        <h2>Captures d'écran</h2>
+        <p class="intro">Aperçu de Discans sous Windows : vue d'ensemble du disque, treemap interactif, désinstalleur de jeux, restauration en quarantaine et paramètres. Touchez une image pour l'ouvrir en taille réelle.</p>
+
+        <div class="shots">
+          <figure class="shot shot-wide">
+            <a class="shot-link" href="../assets/screenshots/dashboard.jpg" target="_blank" rel="noopener" aria-label="Ouvrir la capture en taille réelle: Vue d'ensemble / Analyse du disque :">
+              <img src="../assets/screenshots/dashboard.jpg" width="1024" height="547" loading="lazy" alt="Écran Vue d'ensemble / Analyse du disque de Discans montrant le lecteur C: occupé à 82 % (382,5 Go utilisés, 82,3 Go libres), des cartes pour Games (179,4 Go dont A Way Out, Brawlhalla, Counter-Strike 2 et Deadlock), Game mods and tools, Microsoft applications, Applications et Large files and media, et une barre de répartition avec 55,7 % de jeux.">
+            </a>
+            <figcaption><strong>Vue d'ensemble / Analyse du disque :</strong> Résume l'utilisation par catégorie afin de voir la place prise par les jeux, applications, composants Microsoft et gros fichiers.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/treemap.png" target="_blank" rel="noopener" aria-label="Ouvrir la capture en taille réelle: Treemap interactif :">
+              <img src="../assets/screenshots/treemap.png" width="1024" height="535" loading="lazy" alt="Vue treemap du lecteur C: dans Discans affichant 322,0 Go sur 620 732 fichiers et 82 809 dossiers avec profondeur automatique ; les bibliothèques Steam et Riot Games s'ouvrent jusqu'à Counter-Strike Global Offensive, Deadlock, A Way Out, League of Legends et Teamfight Tactics.">
+            </a>
+            <figcaption><strong>Treemap interactif :</strong> La profondeur automatique développe Steam et Riot Games jusqu'à chaque jeu tout en gardant les dossiers système compacts.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/uninstaller.jpg" target="_blank" rel="noopener" aria-label="Ouvrir la capture en taille réelle: Désinstalleur :">
+              <img src="../assets/screenshots/uninstaller.jpg" width="1024" height="717" loading="lazy" alt="Écran Désinstalleur d'applications et de jeux affichant 187 éléments installés avec recherche, tri par taille, bouton Find Leftover Files, filtres par catégorie et colonnes pour Games (Counter-Strike 2, League of Legends, Deadlock, A Way Out, Teamfight Tactics, Brawlhalla), Mods and tools, Microsoft components et Applications.">
+            </a>
+            <figcaption><strong>Désinstalleur :</strong> Recherchez, filtrez et triez jeux et programmes par taille, examinez les commandes de désinstallation et scannez les résidus.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/quarantine.jpg" target="_blank" rel="noopener" aria-label="Ouvrir la capture en taille réelle: Quarantaine / Restauration :">
+              <img src="../assets/screenshots/quarantine.jpg" width="1024" height="697" loading="lazy" alt="Écran Quarantaine / Restauration de Discans montrant un enregistrement avec trois éléments (un dossier AppData Risk of Rain 2 de Hopoo Games, un raccourci URL sur le bureau et une clé de registre Epic Games) avec les boutons Annuler et Supprimer définitivement.">
+            </a>
+            <figcaption><strong>Quarantaine / Restauration :</strong> Conserve les fichiers, raccourcis et sauvegardes de registre déplacés par Discans jusqu'à leur restauration ou suppression définitive.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a class="shot-link" href="../assets/screenshots/settings.jpg" target="_blank" rel="noopener" aria-label="Ouvrir la capture en taille réelle: Paramètres :">
+              <img src="../assets/screenshots/settings.jpg" width="1024" height="740" loading="lazy" alt="Écran Paramètres de Discans affichant les réglages de langue, d'analyse (unité automatique, taille logique, seuil 500 Mo), de désinstallation et quarantaine (sauvegarde du registre, mise en quarantaine, conservation illimitée) et de vérification automatique des mises à jour.">
+            </a>
+            <figcaption><strong>Paramètres :</strong> Réglez la langue, l'unité de taille, le seuil des gros fichiers, la profondeur de scan des résidus, la rétention en quarantaine et les mises à jour.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety">
+      <div class="wrap safety">
+        <div>
+          <h2>Vérifier avant d'exécuter</h2>
+          <p class="intro">Discans supprime des fichiers, lance des désinstalleurs et crée des jonctions entre lecteurs ; chaque comportement est vérifiable dans le code.</p>
+        </div>
+        <dl>
+          <dt>Code source et licence MIT</dt>
+          <dd>Le code complet est sur <a href="https://github.com/Onoz12/Discans">GitHub</a> sous <a href="https://github.com/Onoz12/Discans/blob/main/LICENSE">licence MIT</a>. Lisez-le, compilez-le vous-même ou signalez un problème.</dd>
+
+          <dt>Empreintes SHA-256</dt>
+          <dd>Chaque version indique l'empreinte SHA-256 de l'installateur. Vérifiez votre téléchargement dans PowerShell :<pre><code>Get-FileHash .\<span data-installer>Discans-Setup-x.y.z.exe</span> -Algorithm SHA256</code></pre></dd>
+
+          <dt>Pas encore signé numériquement</dt>
+          <dd>L'installateur Windows n'étant pas signé, Windows SmartScreen peut afficher un avertissement. Après avoir vérifié la somme SHA-256, cliquez sur Informations complémentaires puis Exécuter quand même.</dd>
+
+          <dt>Droits administrateur</dt>
+          <dd>Demandés au démarrage pour lire les dossiers protégés, lancer les désinstalleurs et créer des jonctions de répertoire lors du déplacement entre disques.</dd>
+
+          <dt>Confirmation et limites de la quarantaine</dt>
+          <dd>Désinstallations, suppressions de résidus et migrations demandent votre confirmation. La restauration ne s'applique qu'aux éléments mis en quarantaine par Discans, jamais à ceux supprimés par un désinstalleur externe.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Va-t-il supprimer mes jeux ou mes sauvegardes ?</summary>
+            <p>Discans ne supprime que les éléments que vous sélectionnez et confirmez. La restauration depuis la quarantaine s'applique uniquement aux éléments que Discans a lui-même placés en quarantaine (résidus nettoyés, fichiers temporaires, éléments retirés via Discans et sauvegardes de registre avant désinstallation). Le désinstalleur d'un jeu s'exécute séparément ; tout ce qu'il supprime (jeux ou sauvegardes inclus) ne peut pas être restauré par Discans.</p>
+          </details>
+          <details>
+            <summary>Comment fonctionne le déplacement d'un jeu vers un autre disque ?</summary>
+            <p>Discans copie le dossier choisi vers un autre lecteur local, vérifie chaque fichier par SHA-256, remplace le dossier d'origine par une jonction de répertoire Windows pointant vers le nouvel emplacement et rétablit l'original en cas d'échec ou d'annulation. Les dossiers qui sont déjà des jonctions ou liens symboliques ne sont pas migrés.</p>
+          </details>
+          <details>
+            <summary>Quels jeux détecte-t-il ?</summary>
+            <p><strong>Détection :</strong> Discans lit les entrées Windows Uninstall du registre et détecte les jeux de Steam (via le registre Steam et libraryfolders.vdf sur les bibliothèques configurées), Epic Games (via les manifestes du lanceur Epic), GOG, Xbox (C:\XboxGames), EA, Ubisoft, Battle.net et Riot Games. Les boutiques autres que Steam et Epic Games sont recherchées uniquement dans leurs dossiers Windows par défaut.<br><strong>Désinstallation :</strong> Le lancement du désinstalleur est disponible pour les entrées disposant d'une commande Windows Uninstall (.exe ou msiexec). Les jeux détectés sans entrée de désinstallation Windows n'ont pas de bouton de désinstallation intégré, mais vous pouvez ouvrir leur dossier ou scanner les résidus.<br><strong>Déplacement :</strong> La migration de disque fonctionne sur n'importe quel dossier local normal entre deux lecteurs locaux différents et ne dépend pas de la détection des boutiques.</p>
+          </details>
+          <details>
+            <summary>Pourquoi Windows affiche-t-il un avertissement au lancement ?</summary>
+            <p>Discans n'est pas encore signé numériquement, donc Windows SmartScreen ne reconnaît pas d'éditeur. Comparez l'empreinte SHA-256 avec les notes de version avant l'exécution.</p>
+          </details>
+          <details>
+            <summary>À quoi l'application se connecte-t-elle ?</summary>
+            <p>Les versions Windows installées interrogent GitHub Releases 10 secondes après le lancement puis toutes les six heures si la vérification automatique est activée, et téléchargent uniquement après un clic sur Télécharger. Le bouton Feedback prépare un brouillon d'issue GitHub dans votre navigateur si vous choisissez de l'ouvrir.</p>
+          </details>
+          <details>
+            <summary>Comment mettre à jour ?</summary>
+            <p>La version 0.1.1 vérifie GitHub Releases et demande confirmation avant le téléchargement et l'installation ; l'installation attend si une analyse ou migration est en cours. Depuis la 0.1.0, installez la dernière version manuellement.</p>
+          </details>
+          <details>
+            <summary>Où signaler un bug ou proposer une fonctionnalité ?</summary>
+            <p>Utilisez le bouton Feedback dans l'application ou <a href="https://github.com/Onoz12/Discans/issues/new">ouvrez une issue sur GitHub</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="download-dialog" class="dl-dialog" aria-labelledby="download-dialog-title">
+    <div class="dl-body">
+      <div class="dl-head">
+        <h2 id="download-dialog-title">Télécharger Discans pour Windows</h2>
+        <button type="button" class="dl-close" data-dialog-close aria-label="Fermer la fenêtre de téléchargement">&times;</button>
+      </div>
+      <dl class="dl-meta">
+        <div class="dl-meta-row">
+          <dt>Version</dt>
+          <dd data-dialog-version>Dernière version sur GitHub</dd>
+        </div>
+        <div class="dl-meta-row">
+          <dt>Taille du fichier</dt>
+          <dd data-dialog-size>Indiquée sur GitHub Releases</dd>
+        </div>
+        <div class="dl-meta-row">
+          <dt>Signature</dt>
+          <dd>L'installateur n'est pas signé numériquement.</dd>
+        </div>
+      </dl>
+      <div class="sha-row" data-sha256-wrap hidden>
+        <span class="sha-label">SHA-256 :</span>
+        <code class="sha-code" data-sha256></code>
+        <button type="button" class="btn btn-ghost btn-xs" data-copy-sha256>Copier</button>
+      </div>
+      <p class="dl-note">Remarque : la restauration s'applique uniquement aux éléments mis en quarantaine par Discans ; le désinstalleur propre au jeu s'exécute séparément et ce qu'il supprime (sauvegardes incluses) ne peut pas être restauré.</p>
+      <div class="dl-actions">
+        <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-dialog-download>Télécharger l'installateur</a>
+        <a class="btn btn-ghost" href="https://github.com/Onoz12/Discans/releases/latest" data-release-notes>Notes de version</a>
+      </div>
+    </div>
+  </dialog>
+
+  <footer>
+    <div class="wrap">
+      <div class="row">
+        <a href="https://github.com/Onoz12/Discans">Code sur GitHub</a>
+        <a href="https://github.com/Onoz12/Discans/releases">Toutes les versions</a>
+        <a href="https://github.com/Onoz12/Discans/blob/main/LICENSE">Licence MIT</a>
+        <a href="https://github.com/Onoz12/Discans/issues">Issues</a>
+        <a class="btn btn-ghost" href="https://buymeacoffee.com/onoz12">Soutenir</a>
+      </div>
+      <p>Créé par Onoz12 sous licence MIT. Discans n'est affilié ni à Valve, Epic Games, Riot Games, GOG, EA, Ubisoft, Blizzard, Microsoft ni à NVIDIA. Les noms de produits appartiennent à leurs propriétaires.</p>
+    </div>
+  </footer>
+
+  <script src="../site.js" defer></script>
+</body>
+</html>

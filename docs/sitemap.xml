@@ -1,7 +1,70 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://onoz12.github.io/Discans/</loc>
     <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/"/>
+  </url>
+  <url>
+    <loc>https://onoz12.github.io/Discans/tr/</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/"/>
+  </url>
+  <url>
+    <loc>https://onoz12.github.io/Discans/de/</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/"/>
+  </url>
+  <url>
+    <loc>https://onoz12.github.io/Discans/fr/</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/"/>
+  </url>
+  <url>
+    <loc>https://onoz12.github.io/Discans/es/</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/"/>
+  </url>
+  <url>
+    <loc>https://onoz12.github.io/Discans/ru/</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://onoz12.github.io/Discans/"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://onoz12.github.io/Discans/tr/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://onoz12.github.io/Discans/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://onoz12.github.io/Discans/fr/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://onoz12.github.io/Discans/es/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://onoz12.github.io/Discans/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://onoz12.github.io/Discans/"/>
   </url>
 </urlset>

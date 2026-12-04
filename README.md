@@ -1,6 +1,10 @@
 # Discans
 
-A Windows desktop disk storage analyzer and uninstaller built with Electron, React, Vite, and TypeScript.
+Discans is a free disk analyzer and uninstaller for PC gamers on Windows 10 and 11.
+
+[https://onoz12.github.io/Discans/](https://onoz12.github.io/Discans/)
+
+![Treemap](docs/assets/treemap.webp)
 
 ## Features
 
@@ -46,25 +50,24 @@ warning; code signing is not configured by this project.
 
 To run and build the project locally:
 
-Tech Stack
-Electron
-
-React & TypeScript
-
-Vite & Tailwind CSS
-
-electron-builder
-
-Links
-GitHub: https://github.com/Onoz12/Discans
-Support: https://www.buymeacoffee.com/Onoz12
-
 ```bash
 npm install
 npm run build
 npm run dist:win
 npm run test:e2e
 ```
+
+## Tech Stack
+
+- Electron
+- React & TypeScript
+- Vite & Tailwind CSS
+- electron-builder
+
+## Links
+
+- GitHub: https://github.com/Onoz12/Discans
+- Support: https://www.buymeacoffee.com/Onoz12
 
 `npm run test:e2e` builds Discans and runs the Electron end-to-end scenarios with
 Playwright. The test runner creates a temporary `DISCANS_TEST_ROOT`; while it is

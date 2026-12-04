@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discans: disk analyzer and game uninstaller for Windows</title>
+  <meta name="description" content="Discans maps what fills your drive, uninstalls apps and games together with their leftovers, and keeps removed items in quarantine so you can undo them. Free for Windows 10 and 11.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#0c1016">
+  <link rel="canonical" href="https://onoz12.github.io/Discans/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Discans">
+  <meta property="og:title" content="Discans: disk analyzer and game uninstaller for Windows">
+  <meta property="og:description" content="See what fills your drive, uninstall apps and games with their leftovers, and undo mistakes with quarantine.">
+  <meta property="og:url" content="https://onoz12.github.io/Discans/">
+  <meta property="og:image" content="https://onoz12.github.io/Discans/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Discans",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11",
+    "description": "Disk analyzer, app and game uninstaller, and quarantine for Windows.",
+    "url": "https://onoz12.github.io/Discans/",
+    "downloadUrl": "https://github.com/Onoz12/Discans/releases/latest",
+    "author": { "@type": "Person", "name": "Onoz12", "url": "https://github.com/Onoz12" },
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <div class="wrap">
+    <header class="top">
+      <a class="mark" href="./" aria-label="Discans home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="3" width="15" height="26" rx="1.5" fill="#3d5028"/><rect x="20" y="3" width="9" height="12" rx="1.5" fill="#2f3b4d"/><rect x="20" y="17" width="9" height="7" rx="1.5" fill="#245467"/><rect x="20" y="26" width="9" height="3" rx="1.5" fill="#b6f04a"/></svg>
+        Discans
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#safety">Safety</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/Onoz12/Discans">GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-download>Download</a>
+      </nav>
+    </header>
+  </div>
+
+  <main id="main">
+    <div class="wrap hero">
+      <h1>Find what is filling your disk. Remove it cleanly.</h1>
+      <p class="lede">Discans maps your drive by size, uninstalls apps and games along with what they leave behind, and moves everything it removes into quarantine first, so you can undo a mistake.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="https://github.com/Onoz12/Discans/releases/latest" data-download>Download for Windows</a>
+        <a class="btn btn-ghost" href="https://github.com/Onoz12/Discans">View source on GitHub</a>
+      </div>
+      <p class="facts" data-facts>Windows 10 and 11, 64-bit. Free download.</p>
+
+      <figure class="shot">
+        <img src="assets/treemap.webp" width="1458" height="475" alt="Treemap of a C: drive. Steam, Riot Games, Users and Windows folders are drawn as nested rectangles sized by disk use, with Counter-Strike, League of Legends and other games opened inside their libraries.">
+        <figcaption>The C: drive of a gaming PC, scanned by Discans. Game libraries open down to the individual games.</figcaption>
+      </figure>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>What Discans does</h2>
+        <p class="intro">Six tools in one window. Block colors follow the app: green for analysis, grey for cleanup, blue for protection.</p>
+
+        <div class="tiles">
+          <article class="tile analyze t-map">
+            <span class="kind">Analyze</span>
+            <h3>Disk map</h3>
+            <p>See every folder as a block sized by what it uses. Automatic nesting opens game libraries such as Steam down to each game and stops there, so the map stays readable.</p>
+          </article>
+          <article class="tile clean t-uninstall">
+            <span class="kind">Clean up</span>
+            <h3>Uninstaller</h3>
+            <p>Lists installed apps and games from Windows' own records. Sort by size, filter by type, and run the app's own uninstaller.</p>
+          </article>
+          <article class="tile clean t-left">
+            <span class="kind">Clean up</span>
+            <h3>Leftover scan</h3>
+            <p>After an uninstall, look for folders and registry entries the app left behind. Shared driver and vendor folders such as NVIDIA's are never offered.</p>
+          </article>
+          <article class="tile protect t-quarantine">
+            <span class="kind">Protect</span>
+            <h3>Quarantine</h3>
+            <p>Removed items move to quarantine first. Restore them from the Quarantine tab, or empty it when you are sure.</p>
+          </article>
+          <article class="tile protect t-move">
+            <span class="kind">Protect</span>
+            <h3>Folder migration</h3>
+            <p>Move a game to another drive. Discans copies it, checks every file with SHA-256, then leaves a link behind so the game still finds its files. If a step fails, the original is put back.</p>
+          </article>
+          <article class="tile analyze t-big">
+            <span class="kind">Analyze</span>
+            <h3>Big files</h3>
+            <p>Finds forgotten videos, archives, disk images and installers above a size you choose.</p>
+          </article>
+        </div>
+
+        <p class="langs">Available in Turkish, English, German, French, Spanish and Russian. Updates arrive through GitHub Releases.</p>
+      </div>
+    </section>
+
+    <section id="safety">
+      <div class="wrap safety">
+        <div>
+          <h2>Check it before you trust it</h2>
+          <p class="intro">Discans can delete files and remove programs, so you should be able to verify what you run.</p>
+        </div>
+        <dl>
+          <dt>Source code</dt>
+          <dd>The full source is on <a href="https://github.com/Onoz12/Discans">GitHub</a>. Read it, build it yourself, or report problems in the issue tracker.</dd>
+
+          <dt>Checksums</dt>
+          <dd>Every release lists the SHA-256 checksum of its installer. Compare it with your download in PowerShell:
+            <pre><code>Get-FileHash .\<span data-installer>Discans-Setup-x.y.z.exe</span> -Algorithm SHA256</code></pre>
+          </dd>
+
+          <dt>Not code-signed yet</dt>
+          <dd>Windows SmartScreen may show an unknown publisher warning. After you have checked the checksum, select More info, then Run anyway.</dd>
+
+          <dt>Administrator rights</dt>
+          <dd>Needed to read system folders and run uninstallers. Windows asks for permission each time Discans starts.</dd>
+
+          <dt>Asks before it removes</dt>
+          <dd>Removals need your confirmation and can go to quarantine, so you can undo them.</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Will it delete my games or saves?</summary>
+            <p>Only items you select and confirm. You can send them to quarantine first and restore them later from the Quarantine tab.</p>
+          </details>
+          <details>
+            <summary>Why does Windows warn me when I run the installer?</summary>
+            <p>Discans is not code-signed yet, so Windows has no publisher reputation for it. Compare the SHA-256 checksum with the one in the release notes, then select More info and Run anyway.</p>
+          </details>
+          <details>
+            <summary>What does it connect to?</summary>
+            <p>Update checks go to GitHub Releases. The feedback button opens a pre-filled GitHub issue in your browser and sends nothing by itself. The source code shows every network call.</p>
+          </details>
+          <details>
+            <summary>Which games does it find?</summary>
+            <p>Games from the Windows installed-programs list and common libraries such as Steam, Epic Games and Riot Games.</p>
+          </details>
+          <details>
+            <summary>How do I update?</summary>
+            <p>Version 0.1.1 and later check GitHub for new releases and ask before installing. If you still run 0.1.0, install the latest installer once by hand.</p>
+          </details>
+          <details>
+            <summary>Where do I report a bug or suggest a feature?</summary>
+            <p>Use the feedback button inside the app, or <a href="https://github.com/Onoz12/Discans/issues/new">open an issue on GitHub</a>.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="row">
+        <a href="https://github.com/Onoz12/Discans">Source on GitHub</a>
+        <a href="https://github.com/Onoz12/Discans/releases">All releases</a>
+        <a href="https://github.com/Onoz12/Discans/issues">Issues</a>
+      </div>
+      <p>Made by Onoz12. Discans is not affiliated with Valve, Epic Games, Riot Games, Microsoft or NVIDIA. Product names belong to their owners.</p>
+    </div>
+  </footer>
+
+  <script src="site.js" defer></script>
+</body>
+</html>

@@ -2,7 +2,14 @@ import { appendFile, realpath } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 
+let discansTestScopeEnabled = true
+
+export function setDiscansTestScopeEnabled(enabled: boolean): void {
+  discansTestScopeEnabled = enabled
+}
+
 export function getDiscansTestRoot(): string | null {
+  if (!discansTestScopeEnabled) return null
   const configuredRoot = process.env.DISCANS_TEST_ROOT?.trim()
   if (!configuredRoot) return null
   if (!path.isAbsolute(configuredRoot)) {

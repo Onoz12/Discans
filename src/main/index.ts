@@ -80,8 +80,10 @@ import { errorLog } from './error-log'
 import {
   assertDiscansTestPath,
   getDiscansTestRoot,
-  recordDiscansTestEvent
+  recordDiscansTestEvent,
+  setDiscansTestScopeEnabled
 } from './discans-test-scope.ts'
+setDiscansTestScopeEnabled(!app.isPackaged)
 
 const execFileAsync = promisify(execFile)
 const RECENT_FILE_AGE_MS = 24 * 60 * 60 * 1000

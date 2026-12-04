@@ -66,7 +66,11 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function App() {
-  const { setLocale } = useI18n()
+  const { setLocale, locale } = useI18n()
+  useEffect(() => {
+    const element = document.documentElement
+    element.lang = locale
+  }, [locale])
   const desktopAvailable =
     typeof window !== 'undefined' &&
     typeof window.diskStorageAnalyzer?.listLocations === 'function' &&

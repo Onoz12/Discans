@@ -57,11 +57,11 @@ function getErrorMessage(error: unknown): string {
 }
 
 const registryGroups = [
-  { key: 'game', label: 'Oyunlar', category: 'game', color: '#a3e635' },
-  { key: 'mod-tool', label: 'Oyun modları ve araçları', category: 'mod-tool', color: '#c084fc' },
-  { key: 'microsoft', label: 'Microsoft uygulamaları', category: 'microsoft', color: '#38bdf8' },
-  { key: 'application', label: 'Uygulamalar', category: 'application', color: '#34d399' },
-  { key: 'media', label: 'Büyük dosyalar ve medya', category: 'media', color: '#fb923c' }
+  { key: 'game', label: t('Oyunlar'), category: 'game', color: '#a3e635' },
+  { key: 'mod-tool', label: t('Oyun modları ve araçları'), category: 'mod-tool', color: '#c084fc' },
+  { key: 'microsoft', label: t('Microsoft uygulamaları'), category: 'microsoft', color: '#38bdf8' },
+  { key: 'application', label: t('Uygulamalar'), category: 'application', color: '#34d399' },
+  { key: 'media', label: t('Büyük dosyalar ve medya'), category: 'media', color: '#fb923c' }
 ] as const
 
 type RegistryGroupKey = (typeof registryGroups)[number]['key']
@@ -496,13 +496,13 @@ export default function DiskStorageAnalyzerView({
     const categories = [
       {
         key: 'game',
-        label: 'Oyunlar',
+        label: t('Oyunlar'),
         bytes: categoryBytes.game,
         color: '#a3e635'
       },
       {
         key: 'application',
-        label: 'Uygulamalar ve oyun araçları',
+        label: t('Uygulamalar ve oyun araçları'),
         bytes:
           categoryBytes.application +
           categoryBytes.microsoft +
@@ -511,19 +511,19 @@ export default function DiskStorageAnalyzerView({
       },
       {
         key: 'document',
-        label: 'Belgeler',
+        label: t('Belgeler'),
         bytes: categoryBytes.document,
         color: '#c084fc'
       },
       {
         key: 'media',
-        label: 'Büyük dosyalar ve medya',
+        label: t('Büyük dosyalar ve medya'),
         bytes: categoryBytes.media,
         color: '#fb923c'
       },
       {
         key: 'other',
-        label: 'Diğer dosyalar',
+        label: t('Diğer dosyalar'),
         bytes: categoryBytes.other,
         color: '#64748b'
       }

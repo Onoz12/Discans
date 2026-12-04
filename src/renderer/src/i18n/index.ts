@@ -357,7 +357,10 @@ Object.assign(en, {
   'Yüklü uygulamalar okunuyor…': 'Loading installed applications…',
   'Yüklü uygulamalarda ara': 'Search installed applications',
   'Yüklü yazılım kategorileri': 'Installed software categories',
-  'Yüksek güven': 'High confidence'
+  'Yüksek güven': 'High confidence',
+  'Uygulamalar ve oyun araçları': 'Applications and game tools',
+  'Belgeler': 'Documents',
+  'Diğer dosyalar': 'Other files'
 })
 
 const de: Record<string, string> = {

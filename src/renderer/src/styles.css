@@ -972,3 +972,21 @@ section > .overflow-hidden.rounded-2xl {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.update-attention {
+  animation: update-glow 1.2s ease-in-out 6;
+  box-shadow: 0 0 8px rgba(182, 240, 74, 0.45);
+}
+
+@keyframes update-glow {
+  50% {
+    box-shadow: 0 0 0 5px rgba(182, 240, 74, 0.35), 0 0 26px 8px rgba(182, 240, 74, 0.75);
+    filter: brightness(1.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-attention {
+    animation: none;
+  }
+}

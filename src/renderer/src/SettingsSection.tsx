@@ -64,6 +64,13 @@ export default function SettingsSection({
   const [excludedText, setExcludedText] = useState(settings.excludedFolders.join('\n'))
   const [minimumBoxPercent, setMinimumBoxPercent] = useState(settings.treemapMinBoxPercent)
   const showCacheLoading = useDelayedLoading(cacheLoading)
+  const [appVersion, setAppVersion] = useState<string | null>(null)
+  useEffect(() => {
+    window.appInfo
+      ?.getVersion()
+      .then(setAppVersion)
+      .catch((error) => console.warn('Could not read the app version.', error))
+  }, [])
   useEffect(() => setExcludedText(settings.excludedFolders.join('\n')), [settings.excludedFolders])
   useEffect(() => setMinimumBoxPercent(settings.treemapMinBoxPercent), [settings.treemapMinBoxPercent])
 
@@ -102,6 +109,7 @@ export default function SettingsSection({
       <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
         {t('Tarama görünümünü, uygulama kaldırma güvenliğini ve açılış davranışını kişiselleştirin.')}
       </p>
+      {appVersion && <p className="mt-2 text-xs text-muted">Version v{appVersion}</p>}
 
       <div className="settings-grid mt-6">
         <article className="settings-card">

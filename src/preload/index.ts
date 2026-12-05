@@ -20,6 +20,9 @@ const quickCleanerApi: QuickCleanerApi = {
 }
 
 contextBridge.exposeInMainWorld('quickCleaner', quickCleanerApi)
+contextBridge.exposeInMainWorld('appInfo', {
+  getVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version')
+})
 
 const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   listLocations: () => ipcRenderer.invoke('disk-storage-analyzer:list-locations'),

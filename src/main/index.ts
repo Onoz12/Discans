@@ -1048,6 +1048,10 @@ app.whenReady().then(async () => {
     }
     await shell.openExternal(issueUrl.href)
   })
+  registerInvokeHandler('app:get-version', (event) => {
+    requireTrustedInvoke(event)
+    return app.getVersion()
+  })
   registerInvokeHandler(
     'feedback:save-report',
     async (event, contents: unknown, dialogTitle: unknown, textFileLabel: unknown) => {

@@ -19,5 +19,6 @@ declare global {
     feedback?: FeedbackApi
     autoUpdater?: AutoUpdaterApi
     nativeContextMenu?: NativeContextMenuApi
+    appInfo?: { getVersion: () => Promise<string> }
   }
 }

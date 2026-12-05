@@ -2672,6 +2672,30 @@ Object.assign(ru, {
     'Приложения больше нет в списке. Обновите список и повторите попытку.'
 })
 
+Object.assign(de, {
+  'Belgeler': 'Dokumente',
+  'Diğer dosyalar': 'Andere Dateien',
+  'Uygulamalar ve oyun araçları': 'Apps und Spieltools'
+})
+
+Object.assign(es, {
+  'Belgeler': 'Documentos',
+  'Diğer dosyalar': 'Otros archivos',
+  'Uygulamalar ve oyun araçları': 'Aplicaciones y herramientas de juego'
+})
+
+Object.assign(fr, {
+  'Belgeler': 'Documents',
+  'Diğer dosyalar': 'Autres fichiers',
+  'Uygulamalar ve oyun araçları': 'Applications et outils de jeu'
+})
+
+Object.assign(ru, {
+  'Belgeler': 'Документы',
+  'Diğer dosyalar': 'Другие файлы',
+  'Uygulamalar ve oyun araçları': 'Приложения и игровые инструменты'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function isLocale(value: string | null): value is Locale {

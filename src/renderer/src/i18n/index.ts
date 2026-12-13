@@ -2696,6 +2696,36 @@ Object.assign(ru, {
   'Uygulamalar ve oyun araçları': 'Приложения и игровые инструменты'
 })
 
+Object.assign(en, {
+  'Tam ekran': 'Full screen',
+  'Tam ekrandan çık': 'Exit full screen',
+  'Treemap tam ekran görünümü': 'Full-screen treemap view'
+})
+
+Object.assign(de, {
+  'Tam ekran': 'Vollbild',
+  'Tam ekrandan çık': 'Vollbild beenden',
+  'Treemap tam ekran görünümü': 'Treemap-Vollbildansicht'
+})
+
+Object.assign(es, {
+  'Tam ekran': 'Pantalla completa',
+  'Tam ekrandan çık': 'Salir de pantalla completa',
+  'Treemap tam ekran görünümü': 'Vista del treemap en pantalla completa'
+})
+
+Object.assign(fr, {
+  'Tam ekran': 'Plein écran',
+  'Tam ekrandan çık': 'Quitter le plein écran',
+  'Treemap tam ekran görünümü': 'Vue plein écran du treemap'
+})
+
+Object.assign(ru, {
+  'Tam ekran': 'Полный экран',
+  'Tam ekrandan çık': 'Выйти из полноэкранного режима',
+  'Treemap tam ekran görünümü': 'Полноэкранный вид treemap'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function isLocale(value: string | null): value is Locale {

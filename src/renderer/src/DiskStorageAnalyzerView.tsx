@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
   removeDiskStoragePathLocally,
@@ -851,6 +852,14 @@ export default function DiskStorageAnalyzerView({
                   depthPreference={settings.treemapDepth}
                   onDepthChange={(treemapDepth) =>
                     onSettingsChange({ ...settings, treemapDepth })
+                  }
+                  locationLabel={
+                    ancestors.length > 0 ? ancestors[ancestors.length - 1].path : result.rootPath
+                  }
+                  onNavigateUp={
+                    ancestors.length > 0
+                      ? () => setAncestors((current) => current.slice(0, -1))
+                      : undefined
                   }
                   onDrillDown={handleTreemapDrillDown}
                   onContextMenu={(node) => {
@@ -1799,6 +1808,79 @@ function getTreemapSize(
   return sizeBasis === 'allocated' ? node.allocatedSizeBytes : node.sizeBytes
 }
 
+function TreemapDepthControl({
+  idPrefix,
+  depthPreference,
+  onDepthChange
+}: {
+  idPrefix: string
+  depthPreference: AppSettings['treemapDepth']
+  onDepthChange: (depth: AppSettings['treemapDepth']) => void
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <label htmlFor={`${idPrefix}-depth`} className="text-[11px] text-muted">{t('İç içe seviye')}</label>
+      <select
+        id={`${idPrefix}-depth`}
+        className="min-h-7 rounded-md px-2 text-xs"
+        value={depthPreference}
+        onChange={(event) => {
+          const value = event.target.value
+          if (value === 'auto') {
+            onDepthChange('auto')
+            return
+          }
+          const selectedDepth = ([1, 2, 3, 4, 5, 6] as const).find(
+            (depth) => String(depth) === value
+          )
+          if (selectedDepth) onDepthChange(selectedDepth)
+        }}
+      >
+        <option value="auto">{t('Otomatik')}</option>
+        {[1, 2, 3, 4, 5, 6].map((depth) => (
+          <option key={depth} value={depth}>{depth}</option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+function TreemapDetails({
+  selectedNode,
+  totalBytes,
+  sizeBasis,
+  sizeUnit
+}: {
+  selectedNode: DiskStorageNode | null
+  totalBytes: number
+  sizeBasis: AppSettings['displaySizeBasis']
+  sizeUnit: AppSettings['displaySizeUnit']
+}) {
+  return (
+    <div className="min-h-[58px] border-t border-white/10 px-5 py-3 text-xs text-muted">
+      {selectedNode ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="font-medium text-ink">{selectedNode.name}</span>
+          <span>{formatBytes(getTreemapSize(selectedNode, sizeBasis), sizeUnit)}</span>
+          <span>{getCategoryLabelForNode(selectedNode.category)}</span>
+          <span>
+            {totalBytes > 0
+              ? `${((getTreemapSize(selectedNode, sizeBasis) / totalBytes) * 100).toFixed(2)}% ${t('of scan')}`
+              : '—'}
+          </span>
+          <span>
+            {selectedNode.fileCount.toLocaleString(getIntlLocale())} {t('dosya')} ·{' '}
+            {selectedNode.folderCount.toLocaleString(getIntlLocale())} {t('alt klasör')}
+          </span>
+          <span className="break-all">{selectedNode.path}</span>
+        </div>
+      ) : (
+        t('Kutuların üzerine gelin veya seçin; boyut, kategori ve tam yol burada görünür.')
+      )}
+    </div>
+  )
+}
+
 const Treemap = memo(function Treemap({
   nodes,
   scanId,
@@ -1808,6 +1890,8 @@ const Treemap = memo(function Treemap({
   minimumBoxPercent,
   depthPreference,
   onDepthChange,
+  locationLabel,
+  onNavigateUp,
   onDrillDown,
   onContextMenu
 }: {
@@ -1819,83 +1903,144 @@ const Treemap = memo(function Treemap({
   minimumBoxPercent: number
   depthPreference: AppSettings['treemapDepth']
   onDepthChange: (depth: AppSettings['treemapDepth']) => void
+  locationLabel: string
+  onNavigateUp?: () => void
   onDrillDown: (node: DiskStorageNode) => void
   onContextMenu: (node: DiskStorageNode) => void
 }) {
   const [selectedNode, setSelectedNode] = useState<DiskStorageNode | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const handleSelect = useCallback((node: DiskStorageNode) => setSelectedNode(node), [])
 
   useEffect(() => {
     setSelectedNode(null)
   }, [nodes])
 
+  useEffect(() => {
+    if (!fullscreen) return undefined
+    const opener = openButtonRef.current
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeButtonRef.current?.focus()
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      setFullscreen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      opener?.focus()
+    }
+  }, [fullscreen])
+
   return (
     <>
-      <div className="relative">
-        <div className="absolute right-3 top-3 z-20 flex flex-col gap-1 rounded-xl border border-white/10 bg-panel px-3 py-2">
-          <div className="flex items-center gap-2">
-            <label htmlFor="treemap-depth" className="text-[11px] text-muted">{t('İç içe seviye')}</label>
-            <select
-              id="treemap-depth"
-              className="min-h-7 rounded-md px-2 text-xs"
-              value={depthPreference}
-              aria-describedby="treemap-depth-description"
-              onChange={(event) => {
-                const value = event.target.value
-                if (value === 'auto') {
-                  onDepthChange('auto')
-                  return
-                }
-                const selectedDepth = ([1, 2, 3, 4, 5, 6] as const).find(
-                  (depth) => String(depth) === value
-                )
-                if (selectedDepth) onDepthChange(selectedDepth)
-              }}
+      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t border-white/10 px-4 py-2">
+        <p id="treemap-depth-description" className="min-w-0 flex-1 text-[11px] leading-tight text-muted">
+          {t('Otomatik derinlik açıklaması')}
+        </p>
+        <div className="flex items-center gap-2">
+            <TreemapDepthControl
+              idPrefix="treemap"
+              depthPreference={depthPreference}
+              onDepthChange={onDepthChange}
+            />
+            <button
+              ref={openButtonRef}
+              type="button"
+              className="button-secondary inline-flex min-h-7 items-center gap-1 px-2 text-xs"
+              onClick={() => setFullscreen(true)}
             >
-              <option value="auto">{t('Otomatik')}</option>
-              {[1, 2, 3, 4, 5, 6].map((depth) => (
-                <option key={depth} value={depth}>{depth}</option>
-              ))}
-            </select>
-          </div>
-          <p id="treemap-depth-description" className="max-w-56 text-[10px] leading-tight text-muted">
-            {t('Otomatik derinlik açıklaması')}
-          </p>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+              </svg>
+              {t('Tam ekran')}
+            </button>
         </div>
-        <TreemapCanvas
-          nodes={nodes}
-          scanId={scanId}
-          totalBytes={totalBytes}
-          sizeBasis={sizeBasis}
-          sizeUnit={sizeUnit}
-          minimumBoxPercent={minimumBoxPercent}
-          depthPreference={depthPreference}
-          onDrillDown={onDrillDown}
-          onSelect={handleSelect}
-          onContextMenu={onContextMenu}
-        />
       </div>
-      <div className="min-h-[58px] border-t border-white/10 px-5 py-3 text-xs text-muted">
-        {selectedNode ? (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-medium text-ink">{selectedNode.name}</span>
-            <span>{formatBytes(getTreemapSize(selectedNode, sizeBasis), sizeUnit)}</span>
-            <span>{getCategoryLabelForNode(selectedNode.category)}</span>
-            <span>
-              {totalBytes > 0
-                ? `${((getTreemapSize(selectedNode, sizeBasis) / totalBytes) * 100).toFixed(2)}% ${t('of scan')}`
-                : '—'}
-            </span>
-            <span>
-              {selectedNode.fileCount.toLocaleString(getIntlLocale())} {t('dosya')} ·{' '}
-              {selectedNode.folderCount.toLocaleString(getIntlLocale())} {t('alt klasör')}
-            </span>
-            <span className="break-all">{selectedNode.path}</span>
-          </div>
+      <div className="relative">
+        {fullscreen ? (
+          <div className="h-[520px]" aria-hidden="true" />
         ) : (
-          t('Kutuların üzerine gelin veya seçin; boyut, kategori ve tam yol burada görünür.')
+          <TreemapCanvas
+            nodes={nodes}
+            scanId={scanId}
+            totalBytes={totalBytes}
+            sizeBasis={sizeBasis}
+            sizeUnit={sizeUnit}
+            minimumBoxPercent={minimumBoxPercent}
+            depthPreference={depthPreference}
+            onDrillDown={onDrillDown}
+            onSelect={handleSelect}
+            onContextMenu={onContextMenu}
+          />
         )}
       </div>
+      <TreemapDetails
+        selectedNode={selectedNode}
+        totalBytes={totalBytes}
+        sizeBasis={sizeBasis}
+        sizeUnit={sizeUnit}
+      />
+      {fullscreen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Treemap tam ekran görünümü')}
+            className="fixed inset-0 z-[60] flex flex-col bg-canvas text-ink"
+          >
+            <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-3">
+              {onNavigateUp && (
+                <button type="button" className="button-secondary px-3 py-1.5 text-xs" onClick={onNavigateUp}>
+                  {t('← Üst klasör')}
+                </button>
+              )}
+              <span className="min-w-0 flex-1 truncate text-sm text-accent" title={locationLabel}>
+                {locationLabel}
+              </span>
+              <TreemapDepthControl
+                idPrefix="treemap-fullscreen"
+                depthPreference={depthPreference}
+                onDepthChange={onDepthChange}
+              />
+              <button
+                ref={closeButtonRef}
+                type="button"
+                className="button-secondary px-3 py-1.5 text-xs"
+                onClick={() => setFullscreen(false)}
+              >
+                {t('Tam ekrandan çık')}
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">
+              <TreemapCanvas
+                nodes={nodes}
+                scanId={scanId}
+                totalBytes={totalBytes}
+                sizeBasis={sizeBasis}
+                sizeUnit={sizeUnit}
+                minimumBoxPercent={minimumBoxPercent}
+                depthPreference={depthPreference}
+                detailed
+                onDrillDown={onDrillDown}
+                onSelect={handleSelect}
+                onContextMenu={onContextMenu}
+              />
+            </div>
+            <TreemapDetails
+              selectedNode={selectedNode}
+              totalBytes={totalBytes}
+              sizeBasis={sizeBasis}
+              sizeUnit={sizeUnit}
+            />
+          </div>,
+          document.body
+        )}
     </>
   )
 })
@@ -1908,6 +2053,7 @@ const TreemapCanvas = memo(function TreemapCanvas({
   sizeUnit,
   minimumBoxPercent,
   depthPreference,
+  detailed = false,
   onDrillDown,
   onSelect,
   onContextMenu
@@ -1920,10 +2066,11 @@ const TreemapCanvas = memo(function TreemapCanvas({
   minimumBoxPercent: number
   depthPreference: AppSettings['treemapDepth']
   onDrillDown: (node: DiskStorageNode) => void
+  detailed?: boolean
   onSelect: (node: DiskStorageNode) => void
   onContextMenu: (node: DiskStorageNode) => void
 }) {
-  const budget = { remaining: 500 }
+  const budget = { remaining: detailed ? 2500 : 500 }
   const containerRef = useRef<HTMLDivElement>(null)
   const [canvasSize, setCanvasSize] = useState({ width: 1200, height: 520 })
 
@@ -1944,7 +2091,7 @@ const TreemapCanvas = memo(function TreemapCanvas({
   }, [])
 
   return (
-    <div ref={containerRef} className="treemap relative h-[520px] overflow-hidden bg-canvas/50 p-1">
+    <div ref={containerRef} className={`treemap relative ${detailed ? 'h-full' : 'h-[520px]'} overflow-hidden bg-canvas/50 p-1`}>
       <TreemapLayer
         nodes={nodes}
         scanId={scanId}
@@ -1957,6 +2104,7 @@ const TreemapCanvas = memo(function TreemapCanvas({
         minimumBoxPercent={minimumBoxPercent}
         scaleWidth={100}
         scaleHeight={100}
+        detailed={detailed}
         canvasWidth={canvasSize.width}
         canvasHeight={canvasSize.height}
         budget={budget}
@@ -2026,6 +2174,7 @@ function TreemapLayer({
   canvasWidth,
   canvasHeight,
   budget,
+  detailed = false,
   onDrillDown,
   onSelect,
   onContextMenu
@@ -2044,12 +2193,13 @@ function TreemapLayer({
   canvasWidth: number
   canvasHeight: number
   budget: { remaining: number }
+  detailed?: boolean
   onDrillDown: (node: DiskStorageNode) => void
   onSelect: (node: DiskStorageNode) => void
   onContextMenu: (node: DiskStorageNode) => void
 }) {
   const rects = useMemo(() => {
-    const candidates = getLargestTreemapNodes(nodes, 100, sizeBasis)
+    const candidates = getLargestTreemapNodes(nodes, detailed ? 200 : 100, sizeBasis)
     if (candidates.length === 0) return []
 
     const total = candidates.reduce((sum, node) => sum + getTreemapSize(node, sizeBasis), 0)
@@ -2082,7 +2232,7 @@ function TreemapLayer({
     return finalRects.length > 0
       ? finalRects
       : layoutSortedTreemap([visibleNodes[0]], 0, 0, 100, 100, sizeBasis)
-  }, [canvasHeight, canvasWidth, minimumBoxPercent, nodes, scaleHeight, scaleWidth, sizeBasis])
+  }, [canvasHeight, canvasWidth, detailed, minimumBoxPercent, nodes, scaleHeight, scaleWidth, sizeBasis])
 
   const displayRects = useMemo(
     () =>
@@ -2151,6 +2301,11 @@ function TreemapLayer({
               height: `${rect.height}%`,
               '--treemap-color': rect.color
             } as CSSProperties & { '--treemap-color': string }}
+            title={
+              detailed
+                ? `${node.name} · ${rect.sizeLabel} · ${rect.percentLabel} · ${node.path}`
+                : undefined
+            }
             onMouseEnter={() => onSelect(node)}
             onContextMenu={(event) => {
               if (!scanId) return
@@ -2202,6 +2357,7 @@ function TreemapLayer({
                   canvasWidth={canvasWidth}
                   canvasHeight={canvasHeight}
                   budget={budget}
+                  detailed={detailed}
                   onDrillDown={onDrillDown}
                   onSelect={onSelect}
                   onContextMenu={onContextMenu}

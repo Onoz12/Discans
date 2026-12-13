@@ -479,4 +479,6 @@ export const tr: Record<string, string> = {
   "Şikâyet": "Şikâyet",
   "← Üst klasör": "← Üst klasör",
   "→🎁Destek Olmak İçin Tıklayınız🎁←": "→🎁Destek Olmak İçin Tıklayınız🎁←",
+  "Tam ekrandan çık": "Tam ekrandan çık",
+  "Treemap tam ekran görünümü": "Treemap tam ekran görünümü",
 }

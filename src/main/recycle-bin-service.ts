@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { QuarantineRecordSummary } from '../shared/app-settings'
 import { assertDiscansTestPath, getDiscansTestRoot } from './discans-test-scope.ts'
+import { isProtectedPath } from './protected-paths.ts'
 
 const execFileAsync = promisify(execFile)
 const EMPTY_RECYCLE_BIN_MARKER = 'DISCANS_RECYCLE_BIN_EMPTY'
@@ -529,6 +530,70 @@ export async function quarantineItems(
   }
 }
 
+function isProtectedRestoreTarget(resolvedPath: string): boolean {
+  const driveRoot = path.win32.parse(resolvedPath).root
+  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+  const systemRoot = process.env.SystemRoot || path.win32.join(driveRoot, 'Windows')
+  const systemDrive = path.win32.parse(systemRoot).root || driveRoot
+  const baseContext = {
+    systemRoot,
+    quarantineRoot: getQuarantineRoot(),
+    userProfile: process.env.USERPROFILE || os.homedir(),
+    programFiles: [
+      process.env.ProgramFiles || path.win32.join(systemDrive, 'Program Files'),
+      process.env['ProgramFiles(x86)'] || path.win32.join(systemDrive, 'Program Files (x86)')
+    ],
+    programData: process.env.ProgramData || path.win32.join(systemDrive, 'ProgramData')
+  }
+  return ['Discans', 'game-system-cleaner'].some((appName) =>
+    isProtectedPath(resolvedPath, { ...baseContext, userData: path.join(appData, appName) })
+  )
+}
+
+// A quarantine record is a plain JSON file on disk, so its stored original path is
+// not trusted: restore only goes where a delete would also have been allowed.
+async function assertRestoreTargetAllowed(originalPath: unknown): Promise<void> {
+  if (typeof originalPath !== 'string' || originalPath.length === 0 || originalPath.includes('\0')) {
+    throw new Error('Geri yükleme yolu geçersiz.')
+  }
+  if (!path.isAbsolute(originalPath)) {
+    throw new Error('Geri yükleme yolu mutlak bir yol değil.')
+  }
+  if (originalPath.split(/[\\/]+/).includes('..')) {
+    throw new Error('Geri yükleme yolu üst klasör (..) bölümü içeriyor.')
+  }
+  if (process.platform === 'win32') {
+    if (!/^[A-Za-z]:[\\/]/.test(originalPath)) {
+      throw new Error('Geri yükleme yolu yerel bir sürücü yolu olmalı.')
+    }
+    if (isProtectedRestoreTarget(path.win32.normalize(originalPath))) {
+      throw new Error(`Korunan bir konuma geri yükleme reddedildi: ${originalPath}`)
+    }
+  }
+
+  const ancestors: string[] = []
+  for (let current = path.dirname(path.resolve(originalPath)); ; ) {
+    ancestors.unshift(current)
+    const parent = path.dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  for (const ancestor of ancestors) {
+    let isLink = false
+    try {
+      isLink = (await lstat(ancestor)).isSymbolicLink()
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') break
+      throw error
+    }
+    if (isLink) {
+      throw new Error(
+        `Geri yükleme hedefinin üst klasörü bir bağlantı (symlink/junction) içeriyor: ${ancestor}`
+      )
+    }
+  }
+}
+
 export async function restoreQuarantineRecord(
   recordId: unknown,
   options: QuarantineOptions = {}
@@ -624,6 +689,7 @@ export async function restoreQuarantineRecord(
         continue
       }
       getRecordEntryDirectory(record, entry, options)
+      await assertRestoreTargetAllowed(entry.originalPath)
       try {
         await lstat(entry.quarantinePath)
       } catch (error) {

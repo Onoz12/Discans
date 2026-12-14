@@ -8,6 +8,8 @@ import {
   readdir,
   rename as fsRename,
   rm,
+  stat,
+  symlink,
   writeFile
 } from 'node:fs/promises'
 import os from 'node:os'
@@ -278,3 +280,109 @@ test('failed fallback copy is cleaned up without removing the quarantined source
     await rm(root, { recursive: true, force: true })
   }
 })
+
+async function withTamperedRecord(
+  prefix: string,
+  entryOriginalPath: (root: string) => string,
+  run: (context: {
+    root: string
+    recordId: string
+    quarantinePath: string
+    options: { getDriveQuarantineRoot: () => string }
+  }) => Promise<void>
+): Promise<void> {
+  const root = await mkdtemp(path.join(os.tmpdir(), prefix))
+  const previousLocalAppData = process.env.LOCALAPPDATA
+  process.env.LOCALAPPDATA = path.join(root, 'app-data')
+  const recordId = randomUUID()
+  const quarantineRoot = path.join(root, 'volume', '.discans-quarantine')
+  const quarantinePath = path.join(quarantineRoot, recordId, '0-restore-me.txt')
+  const manifestRoot = path.join(process.env.LOCALAPPDATA, 'Discans', 'Quarantine')
+  try {
+    await mkdir(path.dirname(quarantinePath), { recursive: true })
+    await mkdir(manifestRoot, { recursive: true })
+    await writeFile(quarantinePath, 'tampered record data')
+    await writeFile(
+      path.join(manifestRoot, `${recordId}.json`),
+      JSON.stringify({
+        id: recordId,
+        createdAt: Date.now(),
+        entries: [{ originalPath: entryOriginalPath(root), quarantinePath, type: 'file' }]
+      })
+    )
+    await run({
+      root,
+      recordId,
+      quarantinePath,
+      options: { getDriveQuarantineRoot: () => quarantineRoot }
+    })
+  } finally {
+    if (previousLocalAppData === undefined) delete process.env.LOCALAPPDATA
+    else process.env.LOCALAPPDATA = previousLocalAppData
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+test('restore refuses relative and parent-traversal original paths from a record', async () => {
+  for (const [prefix, makePath] of [
+    ['discans-restore-relative-', () => 'relative-restore-target.txt'],
+    [
+      'discans-restore-traversal-',
+      (root: string) => `${path.join(root, 'original')}${path.sep}..${path.sep}escaped.txt`
+    ]
+  ] as const) {
+    await withTamperedRecord(prefix, makePath, async ({ root, recordId, quarantinePath, options }) => {
+      const restored = await restoreQuarantineRecord(recordId, options)
+      assert.equal(restored.restoredCount, 0)
+      assert.equal(restored.failures.length, 1)
+      assert.equal((await readFile(quarantinePath, 'utf8')).length > 0, true)
+      await assert.rejects(stat(path.join(root, 'escaped.txt')))
+    })
+  }
+})
+
+test('restore refuses to write through a symlink or junction parent folder', async () => {
+  let linkTarget = ''
+  await withTamperedRecord(
+    'discans-restore-link-',
+    (root) => path.join(root, 'link', 'restore-me.txt'),
+    async ({ root, recordId, quarantinePath, options }) => {
+      linkTarget = path.join(root, 'real-target')
+      await mkdir(linkTarget, { recursive: true })
+      await symlink(linkTarget, path.join(root, 'link'), 'junction')
+      const restored = await restoreQuarantineRecord(recordId, options)
+      assert.equal(restored.restoredCount, 0)
+      assert.equal(restored.failures.length, 1)
+      assert.match(restored.failures[0].message, /bağlantı/)
+      assert.equal((await readFile(quarantinePath, 'utf8')).length > 0, true)
+      await assert.rejects(stat(path.join(linkTarget, 'restore-me.txt')))
+    }
+  )
+})
+
+test(
+  'restore refuses protected system locations',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const previousSystemRoot = process.env.SystemRoot
+    await withTamperedRecord(
+      'discans-restore-protected-',
+      (root) => path.join(root, 'fake-windows', 'System32', 'restore-me.txt'),
+      async ({ root, recordId, quarantinePath, options }) => {
+        // SystemRoot points into the temp folder so a broken guard can never touch the real C:\Windows.
+        process.env.SystemRoot = path.join(root, 'fake-windows')
+        try {
+          const restored = await restoreQuarantineRecord(recordId, options)
+          assert.equal(restored.restoredCount, 0)
+          assert.equal(restored.failures.length, 1)
+          assert.match(restored.failures[0].message, /Korunan/)
+          assert.equal((await readFile(quarantinePath, 'utf8')).length > 0, true)
+          await assert.rejects(stat(path.join(root, 'fake-windows', 'System32', 'restore-me.txt')))
+        } finally {
+          if (previousSystemRoot === undefined) delete process.env.SystemRoot
+          else process.env.SystemRoot = previousSystemRoot
+        }
+      }
+    )
+  }
+)

@@ -41,6 +41,7 @@ import type {
 } from '../shared/native-context-menu'
 import { classifyStorageInventory, filterLargeFiles } from '../shared/disk-storage-analyzer'
 import { listDiskStorageLocations, scanDiskStorage } from './disk-storage-analyzer'
+import { findDuplicateFiles } from './duplicate-files'
 import { classifyStorageInWorker } from './storage-classification'
 import { isProtectedPath } from './protected-paths'
 import { isKnownScanPath, normalizeWindowsPath } from './native-context-menu-paths'
@@ -181,6 +182,9 @@ let diskScanCache:
   | undefined
 let latestDiskScanPaths:
   | { scanId: string; paths: Set<string> }
+  | undefined
+let latestDiskScanFiles:
+  | { scanId: string; files: Array<{ path: string; sizeBytes: number }> }
   | undefined
 
 function notifyDiskScan(status: 'completed' | 'cancelled' | 'failed'): void {
@@ -1185,6 +1189,7 @@ app.whenReady().then(async () => {
     diskScanCancelled = false
     diskScanCache = undefined
     latestDiskScanPaths = undefined
+    latestDiskScanFiles = undefined
     let outcome: 'completed' | 'cancelled' | 'failed' = 'failed'
     const totalStartedAt = performance.now()
     const stageDurations: Partial<Record<DiskStorageProgress['stage'], number>> = {}
@@ -1385,6 +1390,12 @@ app.whenReady().then(async () => {
         scanId,
         paths: new Set(nodes.map((node) => normalizeWindowsPath(node.path)))
       }
+      latestDiskScanFiles = {
+        scanId,
+        files: nodes
+          .filter((node) => node.type === 'file')
+          .map((node) => ({ path: node.path, sizeBytes: node.sizeBytes }))
+      }
       reportStage('done')
       if (!app.isPackaged) {
         stageDurations.done = performance.now() - stageStartedAt
@@ -1449,6 +1460,17 @@ app.whenReady().then(async () => {
       }))
     }
   )
+  registerInvokeHandler('disk-storage-analyzer:find-duplicates', async (event, scanId: unknown) => {
+    requireTrustedInvoke(event)
+    if (typeof scanId !== 'string' || !latestDiskScanFiles || latestDiskScanFiles.scanId !== scanId) {
+      throw new Error('Tarama sonucu süresi dolmuş. Lütfen yeniden tarayın.')
+    }
+    const files = latestDiskScanFiles.files
+    return trackScan(async () => ({
+      scanId,
+      ...(await findDuplicateFiles(files))
+    }))
+  })
   registerInvokeHandler('disk-storage-analyzer:release-result', (event, scanId: unknown) => {
     requireTrustedInvoke(event)
     if (typeof scanId === 'string' && diskScanCache?.scanId === scanId) {

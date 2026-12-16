@@ -73,7 +73,7 @@ export interface UninstallerApi {
   openInstallLocation(appId: string): Promise<void>
   getApplicationIcon(appId: string): Promise<string | null>
   launchUninstaller(appId: string): Promise<{
-    status: 'removed' | 'still-registered' | 'cancelled'
+    status: 'removed' | 'still-registered' | 'cancelled' | 'store-launched'
     registryBackupCreated: boolean
   }>
   scanLeftovers(

@@ -186,14 +186,14 @@ async function main() {
     const details = page.getByRole('dialog')
     await details.getByRole('button', { name: /Scan Leftovers|Artakalanları Tara/ }).click()
 
-    const results = page.locator('.leftover-panel-results')
-    await results.getByText(residueDirectory, { exact: false }).waitFor({ timeout: 15_000 })
-    const candidateText = await results.innerText()
+    const wizard = page.locator('.leftover-wizard')
+    await wizard.getByText(residueDirectory, { exact: false }).waitFor({ timeout: 15_000 })
+    const candidateText = await wizard.innerText()
     assert.match(candidateText, /Test Residue/)
     assert.doesNotMatch(candidateText, /NVIDIA/i)
 
-    await results.getByRole('button', { name: /Clean Selected|Seçilenleri Temizle/ }).click()
-    await page.getByRole('button', { name: /Undo Cleanup|Temizliği Geri Al/ }).waitFor()
+    await wizard.getByRole('button', { name: /Clean Selected|Seçilenleri Temizle/ }).click()
+    await wizard.getByRole('button', { name: /Undo Cleanup|Temizliği Geri Al/ }).waitFor()
     assert.equal(await exists(residueDirectory), false, 'cleanup should move the candidate into quarantine')
     const quarantineEntries = await readdir(path.join(testRoot, '.discans-test-quarantine'))
     assert.ok(quarantineEntries.some((entry) => entry.endsWith('.json')))
@@ -212,7 +212,7 @@ async function main() {
     )
     assert.equal(await exists(path.join(outsideSentinel, 'outside.dat')), true)
 
-    await page.getByRole('button', { name: /Undo Cleanup|Temizliği Geri Al/ }).click()
+    await wizard.getByRole('button', { name: /Undo Cleanup|Temizliği Geri Al/ }).click()
     await page.locator('.leftover-panel-list .application-card').filter({ hasText: 'Test Residue' }).waitFor({
       timeout: 15_000
     })

@@ -7,6 +7,7 @@ import {
   type DiskStorageProgress,
   type DiskStorageResult,
   type DiskStorageScanSummary,
+  type DuplicateScanResult,
   type LargeFileItem,
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
@@ -153,6 +154,10 @@ export default function DiskStorageAnalyzerView({
   const [notice, setNotice] = useState('')
   const [dataStale, setDataStale] = useState(false)
   const [scanId, setScanId] = useState<string | null>(null)
+  const [duplicateResult, setDuplicateResult] = useState<DuplicateScanResult | null>(null)
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false)
+  const [duplicatesBusy, setDuplicatesBusy] = useState(false)
+  const [duplicateRemovingPath, setDuplicateRemovingPath] = useState<string | null>(null)
   const [activeCategory, setActiveCategory] = useState<RegistryGroupKey | null>(null)
   const requestId = useRef(0)
   const applicationLoadRequest = useRef(0)
@@ -258,6 +263,8 @@ export default function DiskStorageAnalyzerView({
     setError('')
     setAncestors([])
     setActiveCategory(null)
+    setDuplicateResult(null)
+    setDuplicatesOpen(false)
     startActivity('disk-scan', t('Disk inceleniyor'), async () => {
       try {
         await window.diskStorageAnalyzer?.cancelScan()
@@ -371,6 +378,74 @@ export default function DiskStorageAnalyzerView({
           ? t('{count} öğe silindi.', { count })
           : t('{count} öğe silindi ({size})', { count, size })
       )
+    }
+  }
+
+  async function handleFindDuplicates() {
+    const api = window.diskStorageAnalyzer
+    if (!api?.findDuplicates) {
+      setError(t('Bu işlem için yeniden tarama gerekiyor.'))
+      return
+    }
+    if (!scanId) {
+      setError(t('Bu işlem için yeniden tarama gerekiyor.'))
+      return
+    }
+    const activityId = createActivityId('duplicate-scan')
+    startActivity(activityId, t('Yinelenen dosyalar taranıyor…'))
+    setDuplicatesBusy(true)
+    setError('')
+    try {
+      const result = await api.findDuplicates(scanId)
+      setDuplicateResult(result)
+      setDuplicatesOpen(true)
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      endActivity(activityId)
+      setDuplicatesBusy(false)
+    }
+  }
+
+  async function handleQuarantineDuplicate(filePath: string, sizeBytes: number) {
+    if (!scanId) return
+    const activityId = createActivityId('duplicate-quarantine')
+    startActivity(activityId, t('Öğe kaldırılıyor…'))
+    setDuplicateRemovingPath(filePath)
+    try {
+      const api = window.diskStorageAnalyzer
+      if (!api?.removeCategoryItem) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
+      const result = await api.removeCategoryItem(
+        { kind: 'scan-item', path: filePath, scanId },
+        'quarantine',
+        getNativeContextMenuLabels()
+      )
+      if (result.status === 'cancelled') return
+      if (result.status === 'quarantined') announceQuarantineChanged()
+      applyLocalRemoval(filePath, result.status, sizeBytes)
+      setDuplicateResult((current) => {
+        if (!current) return current
+        const groups = current.groups
+          .map((group) => ({
+            ...group,
+            files: group.files.filter((file) => file !== filePath)
+          }))
+          .filter((group) => group.files.length >= 2)
+        const totalWastedBytes = groups.reduce(
+          (total, group) => total + group.sizeBytes * (group.files.length - 1),
+          0
+        )
+        return { ...current, groups, totalWastedBytes }
+      })
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      endActivity(activityId)
+      setDuplicateRemovingPath(null)
     }
   }
 
@@ -585,7 +660,7 @@ export default function DiskStorageAnalyzerView({
           id: `application:${application.id}`,
           name: application.name,
           sizeBytes: getApplicationScanSize(application),
-          typeLabel: `${application.kind === 'game' ? 'Oyun' : 'Uygulama'} · Yüklü · ${getApplicationSourceLabel(application.source)}`,
+          typeLabel: `${application.kind === 'game' ? t('Oyun') : t('Uygulama')} · ${t('Yüklü')} · ${getApplicationSourceLabel(application.source)}`,
           path: application.installLocation || null,
           isDirectory: true,
           application
@@ -797,6 +872,24 @@ export default function DiskStorageAnalyzerView({
             <SummaryCard label={t('Dosya')} value={result.fileCount.toLocaleString(getIntlLocale())} />
             <SummaryCard label={t('Klasör')} value={result.folderCount.toLocaleString(getIntlLocale())} />
           </div>
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <button
+              className="button-secondary"
+              disabled={busy || duplicatesBusy || !scanId}
+              onClick={() => void handleFindDuplicates()}
+            >
+              {duplicatesBusy ? t('Yinelenen dosyalar taranıyor…') : t('Yinelenen dosyaları bul')}
+            </button>
+            {duplicateResult && (
+              <button
+                className="button-secondary"
+                disabled={busy || duplicatesBusy}
+                onClick={() => setDuplicatesOpen(true)}
+              >
+                {t('Yinelenen dosyalar')} ({duplicateResult.groups.length})
+              </button>
+            )}
+          </div>
 
           <div className="overflow-hidden rounded-2xl border border-white/10 bg-panel">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
@@ -985,6 +1078,17 @@ export default function DiskStorageAnalyzerView({
           }
         />
       )}
+      {duplicatesOpen && duplicateResult && (
+        <DuplicatesModal
+          result={duplicateResult}
+          sizeUnit={settings.displaySizeUnit}
+          removingPath={duplicateRemovingPath}
+          onQuarantine={(filePath, sizeBytes) =>
+            void handleQuarantineDuplicate(filePath, sizeBytes)
+          }
+          onClose={() => setDuplicatesOpen(false)}
+        />
+      )}
       {activeCategory && activeCategory !== 'media' && (
         <CategoryDetailsModal
           group={registryGroups.find((group) => group.key === activeCategory) ?? registryGroups[0]}
@@ -1018,6 +1122,84 @@ export default function DiskStorageAnalyzerView({
         />
       )}
     </section>
+  )
+}
+
+function DuplicatesModal({
+  result,
+  sizeUnit,
+  removingPath,
+  onQuarantine,
+  onClose
+}: {
+  result: DuplicateScanResult
+  sizeUnit: AppSettings['displaySizeUnit']
+  removingPath: string | null
+  onQuarantine: (filePath: string, sizeBytes: number) => void
+  onClose: () => void
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Yinelenen dosyalar')}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="category-details-modal flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10">
+        <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold">{t('Yinelenen dosyalar')}</h2>
+            <p className="mt-1 text-xs text-muted">
+              {t('{size} boş alan geri kazanılabilir', {
+                size: formatBytes(result.totalWastedBytes, sizeUnit)
+              })}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {t('Aynı boyut ve içerik imzasına sahip dosyalar. Silmeden önce yolları kontrol edin.')}
+            </p>
+          </div>
+          <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+        {result.groups.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-muted">
+            {t('Yinelenen dosya bulunamadı.')}
+          </p>
+        ) : (
+          <div className="flex-1 overflow-y-auto p-4">
+            {result.groups.map((group) => (
+              <section
+                key={group.id}
+                className="mb-4 rounded-xl border border-white/10 bg-canvas/40 p-3"
+              >
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-accent">
+                  {formatBytes(group.sizeBytes, sizeUnit)} ·{' '}
+                  {t('{count} dosya', { count: group.files.length })}
+                </h3>
+                <ul className="space-y-2">
+                  {group.files.map((filePath) => (
+                    <li key={filePath} className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 break-all text-xs">{filePath}</span>
+                      <button
+                        className="button-secondary shrink-0 px-3 text-xs"
+                        disabled={removingPath === filePath}
+                        onClick={() => onQuarantine(filePath, group.sizeBytes)}
+                      >
+                        {removingPath === filePath ? t('İşleniyor…') : t('Karantinaya Al')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -1121,7 +1303,9 @@ function LargeFilesModal({
     setError('')
     try {
       const api = window.diskStorageAnalyzer
-      if (!api?.openInExplorer) throw new Error('Dosya Gezgini bağlantısı kullanılamıyor.')
+      if (!api?.openInExplorer) {
+        throw new Error(t('Dosya Gezgini bağlantısı kullanılamıyor.'))
+      }
       if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
       await api.openInExplorer({ kind: 'scan-item', path: file.path, scanId })
     } catch (cause) {
@@ -1143,7 +1327,7 @@ function LargeFilesModal({
         path: file.path,
         scanId
       })
-      if (!response) throw new Error('Karantina bağlantısı kullanılamıyor.')
+      if (!response) throw new Error(t('Karantina bağlantısı kullanılamıyor.'))
       if (response.status === 'cancelled') return
       announceQuarantineChanged()
       onQuarantined(file)
@@ -1165,7 +1349,8 @@ function LargeFilesModal({
   }, [onClose])
 
   const visibleFiles = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('tr')
+    const locale = getIntlLocale()
+    const query = search.trim().toLocaleLowerCase(locale)
     return sortListItems(
       files.map((file) => ({
         file,
@@ -1178,7 +1363,12 @@ function LargeFilesModal({
       sortOrder
     )
       .map(({ file }) => file)
-      .filter((file) => !query || file.name.toLocaleLowerCase('tr').includes(query))
+      .filter(
+        (file) =>
+          !query ||
+          file.name.toLocaleLowerCase(locale).includes(query) ||
+          file.folderPath.toLocaleLowerCase(locale).includes(query)
+      )
   }, [files, search, sizeBasis, sortOrder])
   const listData: LargeFilesRowData = {
     files: visibleFiles,
@@ -1215,7 +1405,7 @@ function LargeFilesModal({
         </header>
         <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
           <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
-          {files.length > 100 && (
+          {files.length > 1 && (
             <input
               className="min-h-9 min-w-48 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
               type="search"
@@ -1349,9 +1539,13 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
   }, [onClose, selectedDetailItem])
 
   const visibleSortedItems = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('tr')
+    const locale = getIntlLocale()
+    const query = search.trim().toLocaleLowerCase(locale)
     return sortListItems(items, sortOrder).filter(
-      (item) => !query || item.name.toLocaleLowerCase('tr').includes(query)
+      (item) =>
+        !query ||
+        item.name.toLocaleLowerCase(locale).includes(query) ||
+        (item.path ?? '').toLocaleLowerCase(locale).includes(query)
     )
   }, [items, search, sortOrder])
   useEffect(() => {
@@ -1398,12 +1592,14 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
     try {
       if (item.application) {
         if (!window.uninstaller?.openInstallLocation) {
-          throw new Error('Uygulama konumunu açma özelliği kullanılamıyor.')
+          throw new Error(t('Uygulama konumunu açma özelliği kullanılamıyor.'))
         }
         await window.uninstaller.openInstallLocation(item.application.id)
       } else {
         const api = window.diskStorageAnalyzer
-        if (!api?.openInExplorer) throw new Error('Dosya Gezgini bağlantısı kullanılamıyor.')
+        if (!api?.openInExplorer) {
+          throw new Error(t('Dosya Gezgini bağlantısı kullanılamıyor.'))
+        }
         if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
         await api.openInExplorer({ kind: 'scan-item', path: item.path, scanId })
       }
@@ -1428,7 +1624,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
           : null
       if (!target) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
       const result = await window.diskStorageAnalyzer?.removeCategoryItem(target)
-      if (!result) throw new Error('Öğe kaldırma özelliği kullanılamıyor.')
+      if (!result) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
       if (result.status === 'cancelled') return
       if (result.status === 'quarantined') announceQuarantineChanged()
       onItemRemoved(item, result.status)
@@ -1488,7 +1684,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
       <div className="category-details-modal flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10">
         <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
           <div className="min-w-0">
-            <h2 className="text-xl font-semibold">{group.label}</h2>
+            <h2 className="text-xl font-semibold">{t(group.label)}</h2>
             <p className="mt-1 text-xs text-muted">
               {t('{count} öğe · boyuta göre sıralandı', { count: visibleSortedItems.length.toLocaleString(getIntlLocale()) })}
             </p>
@@ -1504,7 +1700,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
         </header>
         <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
           <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
-          {items.length > 100 && (
+          {items.length > 1 && (
             <input
               className="min-h-9 min-w-48 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
               type="search"
@@ -1636,7 +1832,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
           <article className="application-detail-modal max-h-[85vh] w-full max-w-2xl overflow-auto rounded-2xl border border-white/10 p-6">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-xs uppercase tracking-wider text-accent">{group.label}</p>
+                <p className="text-xs uppercase tracking-wider text-accent">{t(group.label)}</p>
                 <h3 id="category-item-detail-title" className="mt-2 break-words text-xl font-semibold">
                   {selectedDetailItem.name}
                 </h3>

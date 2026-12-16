@@ -116,22 +116,86 @@ async function existingDirectory(directoryPath: string): Promise<string | null> 
   }
 }
 
+async function existingFile(filePath: string): Promise<string | null> {
+  try {
+    const info = await lstat(filePath)
+    return info.isFile() && !info.isSymbolicLink() ? filePath : null
+  } catch {
+    return null
+  }
+}
+
+const SKIPPED_ICON_DIRECTORIES = new Set([
+  'redist',
+  '_commonredist',
+  'directx',
+  'vcredist',
+  'dotnet',
+  'installers',
+  '__installer',
+  'locales',
+  'logs',
+  'crashreports',
+  'crashreport'
+])
+
 async function findLocalIconCandidate(directoryPath: string): Promise<string | undefined> {
   try {
-    const entries = await readdir(directoryPath, { withFileTypes: true })
-    const candidates = entries
-      .filter((entry) => entry.isFile())
-      .map((entry) => path.join(directoryPath, entry.name))
-    const icons = candidates.filter((candidate) =>
-      /\.(?:ico|png|jpg|jpeg)$/i.test(candidate)
-    )
-    const shortcuts = candidates.filter((candidate) =>
-      /\.(?:lnk|url)$/i.test(candidate)
-    )
-    const executables = candidates.filter((candidate) =>
-      /\.(?:exe|dll)$/i.test(candidate)
-    )
-    return [...icons, ...shortcuts, ...executables][0]
+    const icons: Array<{ file: string; depth: number }> = []
+    const shortcuts: string[] = []
+    const executables: Array<{ file: string; depth: number }> = []
+    const pending = [{ directory: directoryPath, depth: 0 }]
+    let inspected = 0
+    while (pending.length > 0 && inspected < 200) {
+      const current = pending.shift()
+      if (!current) break
+      let entries
+      try {
+        entries = await readdir(current.directory, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue
+        inspected += 1
+        if (inspected > 200) break
+        const candidate = path.join(current.directory, entry.name)
+        if (entry.isDirectory()) {
+          if (
+            current.depth < 2 &&
+            !SKIPPED_ICON_DIRECTORIES.has(entry.name.toLocaleLowerCase('en-US'))
+          ) {
+            pending.push({ directory: candidate, depth: current.depth + 1 })
+          }
+          continue
+        }
+        if (!entry.isFile()) continue
+        const lowerName = entry.name.toLocaleLowerCase('en-US')
+        if (/\.(?:ico|png|jpg|jpeg)$/.test(lowerName)) {
+          icons.push({ file: candidate, depth: current.depth })
+        } else if (/\.(?:lnk|url)$/.test(lowerName)) {
+          shortcuts.push(candidate)
+        } else if (/\.(?:exe|dll)$/.test(lowerName)) {
+          executables.push({ file: candidate, depth: current.depth })
+        }
+      }
+    }
+    const score = (entry: { file: string; depth: number }) => {
+      const base = path
+        .basename(entry.file, path.extname(entry.file))
+        .toLocaleLowerCase('en-US')
+      let value = -entry.depth * 4
+      if (/unins|uninstall|setup|update|crash|report|helper|redist/.test(base)) value -= 30
+      if (/^(?:game|launcher)$/.test(base)) value += 10
+      return value
+    }
+    executables.sort((left, right) => score(right) - score(left))
+    icons.sort((left, right) => score(right) - score(left))
+    return [
+      ...executables.map((entry) => entry.file),
+      ...shortcuts,
+      ...icons.map((entry) => entry.file)
+    ][0]
   } catch {
     return undefined
   }
@@ -180,6 +244,9 @@ async function discoverSteamGames(): Promise<DiscoveryResult> {
           skippedCount += 1
           continue
         }
+        const libraryCacheIcon =
+          (await existingFile(path.join(root, 'appcache', 'librarycache', `${appId}_icon.jpg`))) ??
+          (await existingFile(path.join(root, 'appcache', 'librarycache', `${appId}_logo.png`)))
         games.push({
           id: `store:steam:${appId}`,
           name: gameName,
@@ -187,7 +254,7 @@ async function discoverSteamGames(): Promise<DiscoveryResult> {
           installLocation,
           source: 'steam',
           installationState: 'installed',
-          iconCandidate: await findLocalIconCandidate(installLocation),
+          iconCandidate: libraryCacheIcon ?? (await findLocalIconCandidate(installLocation)),
           sizeBytes: Number.isFinite(sizeOnDisk) && sizeOnDisk > 0 ? sizeOnDisk : undefined
         })
       } catch {
@@ -287,6 +354,11 @@ async function discoverEpicGames(): Promise<DiscoveryResult> {
         skippedCount += 1
         continue
       }
+      const launchExecutable =
+        typeof record.LaunchExecutable === 'string' ? record.LaunchExecutable.trim() : ''
+      const launchExecutablePath = launchExecutable
+        ? await existingFile(path.resolve(installLocation, launchExecutable))
+        : null
       games.push({
         id: `store:epic:${appName}`,
         name,
@@ -294,7 +366,8 @@ async function discoverEpicGames(): Promise<DiscoveryResult> {
         installLocation,
         source: 'epic',
         installationState: 'installed',
-        iconCandidate: await findLocalIconCandidate(installLocation)
+        iconCandidate:
+          launchExecutablePath ?? (await findLocalIconCandidate(installLocation))
       })
     } catch {
       skippedCount += 1

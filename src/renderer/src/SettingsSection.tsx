@@ -109,7 +109,11 @@ export default function SettingsSection({
       <p className="mt-3 max-w-3xl text-sm leading-6 text-muted">
         {t('Tarama görünümünü, uygulama kaldırma güvenliğini ve açılış davranışını kişiselleştirin.')}
       </p>
-      {appVersion && <p className="mt-2 text-xs text-muted">Version v{appVersion}</p>}
+      {appVersion && (
+        <p className="mt-2 text-xs text-muted">
+          {t('Sürüm')} v{appVersion}
+        </p>
+      )}
 
       <div className="settings-grid mt-6">
         <article className="settings-card">

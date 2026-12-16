@@ -573,6 +573,20 @@ export interface DiskStorageScanOptions {
   excludedFolders: string[]
 }
 
+export interface DuplicateFileGroup {
+  id: string
+  sizeBytes: number
+  files: string[]
+}
+
+export interface DuplicateScanResult {
+  scanId: string
+  groups: DuplicateFileGroup[]
+  totalWastedBytes: number
+  scannedFiles: number
+  skippedCount: number
+}
+
 export interface DiskStorageAnalyzerApi {
   listLocations(): Promise<DiskStorageLocation[]>
   chooseFolder(): Promise<string | null>
@@ -590,6 +604,7 @@ export interface DiskStorageAnalyzerApi {
     recordId?: string
   }>
   scan(path: string, options?: DiskStorageScanOptions): Promise<DiskStorageScanSummary>
+  findDuplicates(scanId: string): Promise<DuplicateScanResult>
   getResultChunk(scanId: string, offset: number, limit: number): Promise<DiskStorageNodeRecord[]>
   releaseResult(scanId: string): Promise<void>
   pauseScan(): Promise<void>

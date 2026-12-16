@@ -307,7 +307,6 @@ Object.assign(en, {
   'Okunamayan öğelerin ayrıntıları ({count})': 'Unreadable item details ({count})',
   'Okunan boyut': 'Scanned size',
   'Önce bu oyun veya uygulamayı kaldırın': 'Uninstall this game or app first',
-  'Origin': 'Origin',
   'Orta güven': 'Medium confidence',
   'Emin değilim': 'Not sure',
   'Oyun': 'Game',
@@ -541,7 +540,6 @@ const de: Record<string, string> = {
   "OY": "SP",
   "Okunamayan öğelerin ayrıntıları ({count})": "Details nicht lesbarer Elemente ({count})",
   "Okunan boyut": "Gescannte Größe",
-  "Origin": "Origin",
   "Orta güven": "Mittlere Sicherheit",
   "Otomatik": "Automatic",
   "Otomatik birim veya sabit GB / MB gösterimi.": "Automatische Einheiten oder feste Anzeige in GB / MB.",
@@ -874,7 +872,6 @@ const es: Record<string, string> = {
   "OY": "JU",
   "Okunamayan öğelerin ayrıntıları ({count})": "Detalles de elementos ilegibles ({count})",
   "Okunan boyut": "Tamaño analizado",
-  "Origin": "Origin",
   "Orta güven": "Confianza media",
   "Otomatik": "Automatic",
   "Otomatik birim veya sabit GB / MB gösterimi.": "Unidades automáticas o visualización fija en GB / MB.",
@@ -1207,7 +1204,6 @@ const fr: Record<string, string> = {
   "OY": "JU",
   "Okunamayan öğelerin ayrıntıları ({count})": "Détails des éléments illisibles ({count})",
   "Okunan boyut": "Taille analysée",
-  "Origin": "Origin",
   "Orta güven": "Confiance moyenne",
   "Otomatik": "Automatic",
   "Otomatik birim veya sabit GB / MB gösterimi.": "Unités automatiques ou affichage fixe en GB / MB.",
@@ -1540,7 +1536,6 @@ const ru: Record<string, string> = {
   "OY": "ИГ",
   "Okunamayan öğelerin ayrıntıları ({count})": "Подробности нечитаемых элементов ({count})",
   "Okunan boyut": "Просканировано",
-  "Origin": "Origin",
   "Orta güven": "Средняя уверенность",
   "Otomatik": "Automatic",
   "Otomatik birim veya sabit GB / MB gösterimi.": "Автоматические единицы или фиксированный показ в ГБ / МБ.",
@@ -2724,6 +2719,361 @@ Object.assign(ru, {
   'Tam ekran': 'Полный экран',
   'Tam ekrandan çık': 'Выйти из полноэкранного режима',
   'Treemap tam ekran görünümü': 'Полноэкранный вид treemap'
+})
+
+Object.assign(en, {
+  'Karantina bağlantısı kullanılamıyor.': 'The quarantine connection is unavailable.',
+  'Uygulama konumunu açma özelliği kullanılamıyor.':
+    'Opening the application location is unavailable.',
+  'Başlangıç öğesi': 'Startup item',
+  'Hizmet': 'Service',
+  'Seçilenleri Kalıcı Olarak Sil': 'Permanently Delete Selected',
+  '{count} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.':
+    '{count} item(s) will be permanently deleted. This action cannot be undone.'
+})
+
+Object.assign(de, {
+  'Karantina bağlantısı kullanılamıyor.': 'Die Quarantäne-Verbindung ist nicht verfügbar.',
+  'Uygulama konumunu açma özelliği kullanılamıyor.':
+    'Der Anwendungsort kann nicht geöffnet werden.',
+  'Başlangıç öğesi': 'Autostart-Eintrag',
+  'Hizmet': 'Dienst',
+  'Seçilenleri Kalıcı Olarak Sil': 'Auswahl endgültig löschen',
+  '{count} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.':
+    '{count} Element(e) werden endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.'
+})
+
+Object.assign(es, {
+  'Karantina bağlantısı kullanılamıyor.': 'La conexión con la cuarentena no está disponible.',
+  'Uygulama konumunu açma özelliği kullanılamıyor.':
+    'La opción de abrir la ubicación de la aplicación no está disponible.',
+  'Başlangıç öğesi': 'Elemento de inicio',
+  'Hizmet': 'Servicio',
+  'Seçilenleri Kalıcı Olarak Sil': 'Eliminar seleccionados permanentemente',
+  '{count} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.':
+    '{count} elemento(s) se eliminarán permanentemente. Esta acción no se puede deshacer.'
+})
+
+Object.assign(fr, {
+  'Karantina bağlantısı kullanılamıyor.': 'La connexion à la quarantaine est indisponible.',
+  'Uygulama konumunu açma özelliği kullanılamıyor.':
+    'L’ouverture de l’emplacement de l’application est indisponible.',
+  'Başlangıç öğesi': 'Élément de démarrage',
+  'Hizmet': 'Service',
+  'Seçilenleri Kalıcı Olarak Sil': 'Supprimer définitivement la sélection',
+  '{count} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.':
+    '{count} élément(s) seront supprimés définitivement. Cette action est irréversible.'
+})
+
+Object.assign(ru, {
+  'Karantina bağlantısı kullanılamıyor.': 'Подключение к карантину недоступно.',
+  'Uygulama konumunu açma özelliği kullanılamıyor.':
+    'Открытие расположения приложения недоступно.',
+  'Başlangıç öğesi': 'Элемент автозапуска',
+  'Hizmet': 'Служба',
+  'Seçilenleri Kalıcı Olarak Sil': 'Удалить выбранное навсегда',
+  '{count} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.':
+    'Выбранные элементы ({count}) будут удалены навсегда. Это действие нельзя отменить.'
+})
+
+Object.assign(en, {
+  'Mağaza Kaldırıcısını Aç': 'Open Store Uninstaller',
+  'Mağaza uygulaması üzerinden kaldırılır': 'Uninstalled through the store app',
+  'Mağaza kaldırma penceresi açıldı.': 'The store uninstall window is open.',
+  'İşlemi mağaza uygulamasında tamamlayıp listeyi yenileyin.':
+    'Finish the process in the store app, then refresh the list.'
+})
+
+Object.assign(de, {
+  'Mağaza Kaldırıcısını Aç': 'Shop-Deinstallationsprogramm öffnen',
+  'Mağaza uygulaması üzerinden kaldırılır': 'Wird über die Shop-App deinstalliert',
+  'Mağaza kaldırma penceresi açıldı.': 'Das Deinstallationsfenster des Shops ist geöffnet.',
+  'İşlemi mağaza uygulamasında tamamlayıp listeyi yenileyin.':
+    'Schließen Sie den Vorgang in der Shop-App ab und aktualisieren Sie die Liste.'
+})
+
+Object.assign(es, {
+  'Mağaza Kaldırıcısını Aç': 'Abrir desinstalador de la tienda',
+  'Mağaza uygulaması üzerinden kaldırılır': 'Se desinstala desde la aplicación de la tienda',
+  'Mağaza kaldırma penceresi açıldı.': 'Se abrió la ventana de desinstalación de la tienda.',
+  'İşlemi mağaza uygulamasında tamamlayıp listeyi yenileyin.':
+    'Completa el proceso en la aplicación de la tienda y actualiza la lista.'
+})
+
+Object.assign(fr, {
+  'Mağaza Kaldırıcısını Aç': 'Ouvrir le désinstalleur du magasin',
+  'Mağaza uygulaması üzerinden kaldırılır': 'Désinstallé via l’application du magasin',
+  'Mağaza kaldırma penceresi açıldı.': 'La fenêtre de désinstallation du magasin est ouverte.',
+  'İşlemi mağaza uygulamasında tamamlayıp listeyi yenileyin.':
+    'Terminez l’opération dans l’application du magasin, puis actualisez la liste.'
+})
+
+Object.assign(ru, {
+  'Mağaza Kaldırıcısını Aç': 'Открыть деинсталлятор магазина',
+  'Mağaza uygulaması üzerinden kaldırılır': 'Удаляется через приложение магазина',
+  'Mağaza kaldırma penceresi açıldı.': 'Окно удаления магазина открыто.',
+  'İşlemi mağaza uygulamasında tamamlayıp listeyi yenileyin.':
+    'Завершите процесс в приложении магазина и обновите список.'
+})
+
+Object.assign(en, {
+  'Yinelenen dosyaları bul': 'Find duplicate files',
+  'Yinelenen dosyalar taranıyor…': 'Scanning for duplicate files…',
+  'Yinelenen dosyalar': 'Duplicate files',
+  'Yinelenen dosya bulunamadı.': 'No duplicate files found.',
+  '{size} boş alan geri kazanılabilir': '{size} of free space can be recovered',
+  '{count} dosya': '{count} files',
+  'Aynı boyut ve içerik imzasına sahip dosyalar. Silmeden önce yolları kontrol edin.':
+    'These files have the same size and content signature. Check the paths before deleting.'
+})
+
+Object.assign(de, {
+  'Yinelenen dosyaları bul': 'Doppelte Dateien suchen',
+  'Yinelenen dosyalar taranıyor…': 'Doppelte Dateien werden gesucht…',
+  'Yinelenen dosyalar': 'Doppelte Dateien',
+  'Yinelenen dosya bulunamadı.': 'Keine doppelten Dateien gefunden.',
+  '{size} boş alan geri kazanılabilir': '{size} Speicherplatz können zurückgewonnen werden',
+  '{count} dosya': '{count} Dateien',
+  'Aynı boyut ve içerik imzasına sahip dosyalar. Silmeden önce yolları kontrol edin.':
+    'Diese Dateien haben dieselbe Größe und Inhaltsignatur. Prüfen Sie die Pfade vor dem Löschen.'
+})
+
+Object.assign(es, {
+  'Yinelenen dosyaları bul': 'Buscar archivos duplicados',
+  'Yinelenen dosyalar taranıyor…': 'Buscando archivos duplicados…',
+  'Yinelenen dosyalar': 'Archivos duplicados',
+  'Yinelenen dosya bulunamadı.': 'No se encontraron archivos duplicados.',
+  '{size} boş alan geri kazanılabilir': 'Se pueden recuperar {size} de espacio libre',
+  '{count} dosya': '{count} archivos',
+  'Aynı boyut ve içerik imzasına sahip dosyalar. Silmeden önce yolları kontrol edin.':
+    'Estos archivos tienen el mismo tamaño y firma de contenido. Revisa las rutas antes de eliminar.'
+})
+
+Object.assign(fr, {
+  'Yinelenen dosyaları bul': 'Rechercher les fichiers en double',
+  'Yinelenen dosyalar taranıyor…': 'Recherche des fichiers en double…',
+  'Yinelenen dosyalar': 'Fichiers en double',
+  'Yinelenen dosya bulunamadı.': 'Aucun fichier en double trouvé.',
+  '{size} boş alan geri kazanılabilir': '{size} d’espace libre peuvent être récupérés',
+  '{count} dosya': '{count} fichiers',
+  'Aynı boyut ve içerik imzasına sahip dosyalar. Silmeden önce yolları kontrol edin.':
+    'Ces fichiers ont la même taille et la même signature de contenu. Vérifiez les chemins avant de supprimer.'
+})
+
+Object.assign(ru, {
+  'Yinelenen dosyaları bul': 'Найти дубликаты файлов',
+  'Yinelenen dosyalar taranıyor…': 'Поиск дубликатов файлов…',
+  'Yinelenen dosyalar': 'Дубликаты файлов',
+  'Yinelenen dosya bulunamadı.': 'Дубликаты файлов не найдены.',
+  '{size} boş alan geri kazanılabilir': 'Можно освободить {size}',
+  '{count} dosya': 'Файлов: {count}',
+  'Aynı boyut ve içerik imzasına sahip dosyalar. Silmeden önce yolları kontrol edin.':
+    'Эти файлы имеют одинаковый размер и сигнатуру содержимого. Проверьте пути перед удалением.'
+})
+
+Object.assign(en, {
+  'Artakalan temizliği': 'Leftover cleanup',
+  'Kaldır ve artakalanları tara': 'Uninstall and scan for leftovers',
+  'Önerilen': 'Recommended',
+  'Kaldırma bittikten sonra kalan dosya ve kayıtlar taranır; sonuçları siz onaylarsınız. Hiçbir şey otomatik silinmez.':
+    'Scans for remaining files and registry entries after uninstall; you approve the results. Nothing is deleted automatically.',
+  'Kaldırılan uygulamadan geriye kalan dosyalar. Silmek istediklerinizi seçin.':
+    'Files left behind by the removed app. Select what you want to delete.',
+  'Artakalanlar bulundu': 'Leftovers found',
+  'Artakalanlar temizlendi': 'Leftovers cleaned',
+  'Temiz görünüyor': 'Looks clean',
+  'Bu uygulamadan geriye dosya veya kayıt kalmadı.': 'No files or registry entries remain from this app.',
+  'Temizlik adımları': 'Cleanup steps',
+  'Temizle': 'Clean',
+  '{name} için artakalanlar taranıyor…': 'Scanning leftovers for {name}…',
+  'Kalıntı tarama ilerlemesi': 'Leftover scan progress',
+  'Taranan öğe: {count}': 'Items scanned: {count}',
+  'Tarama sırasında hiçbir dosya silinmez. Sonuçları siz inceleyip onaylarsınız.':
+    'No files are deleted during the scan. You review and approve the results.',
+  'Bulunan artakalan': 'Leftover items',
+  'Tahmini alan': 'Estimated size',
+  'Seçili': 'Selected',
+  'Güvenli seçim': 'Safe selection',
+  'Yüksek güvenli öğeler baştan seçilidir.': 'High-confidence items are selected by default.',
+  'Seçilenler önce karantinaya alınır. Bir sorun olursa Temizliği Geri Al ile geri yükleyebilirsiniz.':
+    'Selected items are moved to quarantine first. If something goes wrong, use Undo Cleanup to restore them.',
+  'Temizlemek için listeden öğe seçin. Hiçbir şey otomatik silinmez.':
+    'Select items from the list to clean. Nothing is deleted automatically.',
+  'Şimdi Değil': 'Not now',
+  '{count} öğe işleniyor…': 'Processing {count} item(s)…',
+  '{count} öğe karantinaya alındı. İsterseniz geri alabilirsiniz.':
+    '{count} item(s) moved to quarantine. You can restore them if you want.',
+  '{count} öğe atlandı.': '{count} item(s) skipped.',
+  '{size} disk alanı boşaltıldı': '{size} of disk space freed',
+  'Tarama tamamlanamadı': 'Scan could not be completed',
+  '{name} kaldırıldı.': '{name} was uninstalled.',
+  'Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.':
+    'Do you want to scan for leftover files and registry entries? Nothing is deleted automatically.',
+  'Tamam': 'Done'
+})
+
+Object.assign(de, {
+  'Artakalan temizliği': 'Restbereinigung',
+  'Kaldır ve artakalanları tara': 'Deinstallieren und nach Resten suchen',
+  'Önerilen': 'Empfohlen',
+  'Kaldırma bittikten sonra kalan dosya ve kayıtlar taranır; sonuçları siz onaylarsınız. Hiçbir şey otomatik silinmez.':
+    'Sucht nach der Deinstallation nach verbliebenen Dateien und Registrierungseinträgen; Sie bestätigen die Ergebnisse. Es wird nichts automatisch gelöscht.',
+  'Kaldırılan uygulamadan geriye kalan dosyalar. Silmek istediklerinizi seçin.':
+    'Von der deinstallierten App übrig gebliebene Dateien. Wählen Sie aus, was gelöscht werden soll.',
+  'Artakalanlar bulundu': 'Restdateien gefunden',
+  'Artakalanlar temizlendi': 'Restdateien bereinigt',
+  'Temiz görünüyor': 'Sieht sauber aus',
+  'Bu uygulamadan geriye dosya veya kayıt kalmadı.': 'Von dieser App sind keine Dateien oder Registrierungseinträge übrig.',
+  'Temizlik adımları': 'Bereinigungsschritte',
+  'Temizle': 'Bereinigen',
+  '{name} için artakalanlar taranıyor…': 'Restdateien für {name} werden gescannt…',
+  'Kalıntı tarama ilerlemesi': 'Fortschritt der Restsuche',
+  'Taranan öğe: {count}': 'Gescannte Elemente: {count}',
+  'Tarama sırasında hiçbir dosya silinmez. Sonuçları siz inceleyip onaylarsınız.':
+    'Während der Suche werden keine Dateien gelöscht. Sie prüfen und bestätigen die Ergebnisse.',
+  'Bulunan artakalan': 'Gefundene Reste',
+  'Tahmini alan': 'Geschätzte Größe',
+  'Seçili': 'Ausgewählt',
+  'Güvenli seçim': 'Sichere Auswahl',
+  'Yüksek güvenli öğeler baştan seçilidir.': 'Elemente mit hoher Sicherheit sind standardmäßig ausgewählt.',
+  'Seçilenler önce karantinaya alınır. Bir sorun olursa Temizliği Geri Al ile geri yükleyebilirsiniz.':
+    'Ausgewählte Elemente werden zuerst in Quarantäne verschoben. Bei Problemen können Sie sie mit „Bereinigung rückgängig machen“ wiederherstellen.',
+  'Temizlemek için listeden öğe seçin. Hiçbir şey otomatik silinmez.':
+    'Wählen Sie Elemente aus der Liste zum Bereinigen. Es wird nichts automatisch gelöscht.',
+  'Şimdi Değil': 'Nicht jetzt',
+  '{count} öğe işleniyor…': '{count} Element(e) werden verarbeitet…',
+  '{count} öğe karantinaya alındı. İsterseniz geri alabilirsiniz.':
+    '{count} Element(e) in Quarantäne verschoben. Sie können sie bei Bedarf wiederherstellen.',
+  '{count} öğe atlandı.': '{count} Element(e) übersprungen.',
+  '{size} disk alanı boşaltıldı': '{size} Speicherplatz freigegeben',
+  'Tarama tamamlanamadı': 'Suche konnte nicht abgeschlossen werden',
+  '{name} kaldırıldı.': '{name} wurde deinstalliert.',
+  'Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.':
+    'Möchten Sie nach Restdateien und Registrierungseinträgen suchen? Es wird nichts automatisch gelöscht.',
+  'Tamam': 'Fertig'
+})
+
+Object.assign(es, {
+  'Artakalan temizliği': 'Limpieza de restos',
+  'Kaldır ve artakalanları tara': 'Desinstalar y buscar restos',
+  'Önerilen': 'Recomendado',
+  'Kaldırma bittikten sonra kalan dosya ve kayıtlar taranır; sonuçları siz onaylarsınız. Hiçbir şey otomatik silinmez.':
+    'Busca archivos y entradas de registro restantes después de desinstalar; tú apruebas los resultados. Nada se elimina automáticamente.',
+  'Kaldırılan uygulamadan geriye kalan dosyalar. Silmek istediklerinizi seçin.':
+    'Archivos que quedaron de la aplicación desinstalada. Selecciona lo que quieras eliminar.',
+  'Artakalanlar bulundu': 'Restos encontrados',
+  'Artakalanlar temizlendi': 'Restos limpiados',
+  'Temiz görünüyor': 'Se ve limpio',
+  'Bu uygulamadan geriye dosya veya kayıt kalmadı.': 'No quedan archivos ni entradas de registro de esta aplicación.',
+  'Temizlik adımları': 'Pasos de limpieza',
+  'Temizle': 'Limpiar',
+  '{name} için artakalanlar taranıyor…': 'Buscando restos de {name}…',
+  'Kalıntı tarama ilerlemesi': 'Progreso de búsqueda de restos',
+  'Taranan öğe: {count}': 'Elementos analizados: {count}',
+  'Tarama sırasında hiçbir dosya silinmez. Sonuçları siz inceleyip onaylarsınız.':
+    'No se elimina ningún archivo durante la búsqueda. Tú revisas y apruebas los resultados.',
+  'Bulunan artakalan': 'Restos detectados',
+  'Tahmini alan': 'Tamaño estimado',
+  'Seçili': 'Seleccionados',
+  'Güvenli seçim': 'Selección segura',
+  'Yüksek güvenli öğeler baştan seçilidir.': 'Los elementos de alta confianza se seleccionan de forma predeterminada.',
+  'Seçilenler önce karantinaya alınır. Bir sorun olursa Temizliği Geri Al ile geri yükleyebilirsiniz.':
+    'Los elementos seleccionados se mueven primero a la cuarentena. Si algo falla, puedes restaurarlos con Deshacer limpieza.',
+  'Temizlemek için listeden öğe seçin. Hiçbir şey otomatik silinmez.':
+    'Selecciona elementos de la lista para limpiar. Nada se elimina automáticamente.',
+  'Şimdi Değil': 'Ahora no',
+  '{count} öğe işleniyor…': 'Procesando {count} elemento(s)…',
+  '{count} öğe karantinaya alındı. İsterseniz geri alabilirsiniz.':
+    '{count} elemento(s) movido(s) a cuarentena. Puedes restaurarlos si quieres.',
+  '{count} öğe atlandı.': '{count} elemento(s) omitido(s).',
+  '{size} disk alanı boşaltıldı': '{size} de espacio en disco liberado',
+  'Tarama tamamlanamadı': 'No se pudo completar la búsqueda',
+  '{name} kaldırıldı.': '{name} se ha desinstalado.',
+  'Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.':
+    '¿Quieres buscar archivos y entradas de registro restantes? Nada se elimina automáticamente.',
+  'Tamam': 'Listo'
+})
+
+Object.assign(fr, {
+  'Artakalan temizliği': 'Nettoyage des restes',
+  'Kaldır ve artakalanları tara': 'Désinstaller et rechercher les restes',
+  'Önerilen': 'Recommandé',
+  'Kaldırma bittikten sonra kalan dosya ve kayıtlar taranır; sonuçları siz onaylarsınız. Hiçbir şey otomatik silinmez.':
+    'Recherche les fichiers et entrées de registre restants après la désinstallation ; vous validez les résultats. Rien n’est supprimé automatiquement.',
+  'Kaldırılan uygulamadan geriye kalan dosyalar. Silmek istediklerinizi seçin.':
+    'Fichiers laissés par l’application désinstallée. Sélectionnez ce que vous voulez supprimer.',
+  'Artakalanlar bulundu': 'Restes trouvés',
+  'Artakalanlar temizlendi': 'Restes nettoyés',
+  'Temiz görünüyor': 'Tout est propre',
+  'Bu uygulamadan geriye dosya veya kayıt kalmadı.': 'Aucun fichier ni entrée de registre ne reste de cette application.',
+  'Temizlik adımları': 'Étapes du nettoyage',
+  'Temizle': 'Nettoyer',
+  '{name} için artakalanlar taranıyor…': 'Recherche des restes de {name}…',
+  'Kalıntı tarama ilerlemesi': 'Progression de la recherche des restes',
+  'Taranan öğe: {count}': 'Éléments analysés : {count}',
+  'Tarama sırasında hiçbir dosya silinmez. Sonuçları siz inceleyip onaylarsınız.':
+    'Aucun fichier n’est supprimé pendant la recherche. Vous vérifiez et validez les résultats.',
+  'Bulunan artakalan': 'Restes détectés',
+  'Tahmini alan': 'Taille estimée',
+  'Seçili': 'Sélectionnés',
+  'Güvenli seçim': 'Sélection sûre',
+  'Yüksek güvenli öğeler baştan seçilidir.': 'Les éléments à haute confiance sont sélectionnés par défaut.',
+  'Seçilenler önce karantinaya alınır. Bir sorun olursa Temizliği Geri Al ile geri yükleyebilirsiniz.':
+    'Les éléments sélectionnés sont d’abord mis en quarantaine. En cas de problème, utilisez Annuler le nettoyage pour les restaurer.',
+  'Temizlemek için listeden öğe seçin. Hiçbir şey otomatik silinmez.':
+    'Sélectionnez des éléments dans la liste pour nettoyer. Rien n’est supprimé automatiquement.',
+  'Şimdi Değil': 'Pas maintenant',
+  '{count} öğe işleniyor…': 'Traitement de {count} élément(s)…',
+  '{count} öğe karantinaya alındı. İsterseniz geri alabilirsiniz.':
+    '{count} élément(s) mis en quarantaine. Vous pouvez les restaurer si besoin.',
+  '{count} öğe atlandı.': '{count} élément(s) ignoré(s).',
+  '{size} disk alanı boşaltıldı': '{size} d’espace disque libéré',
+  'Tarama tamamlanamadı': 'La recherche n’a pas pu aboutir',
+  '{name} kaldırıldı.': '{name} a été désinstallé.',
+  'Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.':
+    'Voulez-vous rechercher les fichiers et entrées de registre restants ? Rien n’est supprimé automatiquement.',
+  'Tamam': 'Terminé'
+})
+
+Object.assign(ru, {
+  'Artakalan temizliği': 'Очистка остатков',
+  'Kaldır ve artakalanları tara': 'Удалить и найти остатки',
+  'Önerilen': 'Рекомендуется',
+  'Kaldırma bittikten sonra kalan dosya ve kayıtlar taranır; sonuçları siz onaylarsınız. Hiçbir şey otomatik silinmez.':
+    'После удаления ищет оставшиеся файлы и записи реестра; вы подтверждаете результаты. Ничего не удаляется автоматически.',
+  'Kaldırılan uygulamadan geriye kalan dosyalar. Silmek istediklerinizi seçin.':
+    'Файлы, оставшиеся от удалённого приложения. Выберите то, что хотите удалить.',
+  'Artakalanlar bulundu': 'Найдены остатки',
+  'Artakalanlar temizlendi': 'Остатки очищены',
+  'Temiz görünüyor': 'Всё чисто',
+  'Bu uygulamadan geriye dosya veya kayıt kalmadı.': 'От этого приложения не осталось файлов или записей реестра.',
+  'Temizlik adımları': 'Шаги очистки',
+  'Temizle': 'Очистить',
+  '{name} için artakalanlar taranıyor…': 'Поиск остатков {name}…',
+  'Kalıntı tarama ilerlemesi': 'Ход поиска остатков',
+  'Taranan öğe: {count}': 'Проверено элементов: {count}',
+  'Tarama sırasında hiçbir dosya silinmez. Sonuçları siz inceleyip onaylarsınız.':
+    'Во время поиска файлы не удаляются. Вы просматриваете и подтверждаете результаты.',
+  'Bulunan artakalan': 'Найдено остатков',
+  'Tahmini alan': 'Примерный размер',
+  'Seçili': 'Выбрано',
+  'Güvenli seçim': 'Безопасный выбор',
+  'Yüksek güvenli öğeler baştan seçilidir.': 'Элементы с высокой уверенностью выбраны по умолчанию.',
+  'Seçilenler önce karantinaya alınır. Bir sorun olursa Temizliği Geri Al ile geri yükleyebilirsiniz.':
+    'Выбранные элементы сначала перемещаются в карантин. Если что-то пойдёт не так, восстановите их через «Отменить очистку».',
+  'Temizlemek için listeden öğe seçin. Hiçbir şey otomatik silinmez.':
+    'Выберите элементы из списка для очистки. Ничего не удаляется автоматически.',
+  'Şimdi Değil': 'Не сейчас',
+  '{count} öğe işleniyor…': 'Обрабатывается элементов: {count}…',
+  '{count} öğe karantinaya alındı. İsterseniz geri alabilirsiniz.':
+    'Перемещено в карантин элементов: {count}. При желании их можно восстановить.',
+  '{count} öğe atlandı.': 'Пропущено элементов: {count}.',
+  '{size} disk alanı boşaltıldı': 'Освобождено {size}',
+  'Tarama tamamlanamadı': 'Не удалось завершить поиск',
+  '{name} kaldırıldı.': '{name} удалено.',
+  'Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.':
+    'Найти оставшиеся файлы и записи реестра? Ничего не удаляется автоматически.',
+  'Tamam': 'Готово'
 })
 
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }

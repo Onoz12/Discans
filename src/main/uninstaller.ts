@@ -17,7 +17,17 @@ import type {
   OrphanCleanResult,
   OrphanScanResult
 } from '../shared/uninstaller'
-import { quarantineItems, restoreQuarantineRecord } from './recycle-bin-service'
+import {
+  quarantineItems,
+  quarantineLeftoversElevated,
+  restoreQuarantineRecord
+} from './recycle-bin-service'
+import {
+  describeFileOperationError,
+  isProcessElevated,
+  pathNeedsElevation,
+  registryPathNeedsElevation
+} from './elevated-quarantine'
 import { getApplicationIconDataUrl } from './application-icon'
 import { parseUninstallCommand, type ParsedUninstallCommand } from './uninstaller-command'
 import {
@@ -398,6 +408,150 @@ export function getKnownInstalledApplication(appId: unknown): InstalledApplicati
   return publicApplication
 }
 
+const SKIPPED_ICON_DIRECTORIES = new Set([
+  'redist',
+  '_commonredist',
+  'directx',
+  'vcredist',
+  'dotnet',
+  'installers',
+  '__installer',
+  'locales',
+  'logs',
+  'crashreports',
+  'crashreport'
+])
+
+function scoreExecutableCandidate(
+  filePath: string,
+  applicationName: string,
+  depth: number
+): number {
+  const baseName = path.basename(filePath, path.extname(filePath)).toLocaleLowerCase('en-US')
+  const normalizedBase = normalizeName(baseName)
+  const normalizedAppName = normalizeName(applicationName)
+  let score = -depth * 4
+  if (normalizedAppName && normalizedBase === normalizedAppName) score += 100
+  else if (
+    normalizedAppName.length >= 4 &&
+    normalizedBase.length >= 4 &&
+    (normalizedAppName.includes(normalizedBase) || normalizedBase.includes(normalizedAppName))
+  ) {
+    score += 45
+  }
+  if (/unins|uninstall/.test(normalizedBase)) score -= 70
+  if (/(?:setup|update|updater|repair|crash|report|helper|elevate|bootstrap)/.test(normalizedBase)) {
+    score -= 25
+  }
+  return score
+}
+
+async function collectInstallLocationIconCandidates(
+  application: StoredApplication
+): Promise<string[]> {
+  if (!application.installLocation) return []
+  const iconEntries: Array<{ file: string; depth: number }> = []
+  const shortcutEntries: string[] = []
+  const executableEntries: Array<{ file: string; depth: number }> = []
+  const pending: Array<{ directory: string; depth: number }> = [
+    { directory: application.installLocation, depth: 0 }
+  ]
+  let inspected = 0
+  while (pending.length > 0 && inspected < 240) {
+    const current = pending.shift()
+    if (!current) break
+    let entries
+    try {
+      entries = await readdir(current.directory, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue
+      inspected += 1
+      if (inspected > 240) break
+      const candidatePath = path.join(current.directory, entry.name)
+      if (entry.isDirectory()) {
+        if (current.depth >= 2) continue
+        if (SKIPPED_ICON_DIRECTORIES.has(entry.name.toLocaleLowerCase('en-US'))) continue
+        pending.push({ directory: candidatePath, depth: current.depth + 1 })
+        continue
+      }
+      if (!entry.isFile()) continue
+      const fileName = entry.name.toLocaleLowerCase('en-US')
+      if (fileName.endsWith('.ico') || fileName.endsWith('.png') || fileName.endsWith('.jpg')) {
+        iconEntries.push({ file: candidatePath, depth: current.depth })
+      } else if (fileName.endsWith('.exe')) {
+        executableEntries.push({ file: candidatePath, depth: current.depth })
+      } else if (fileName.endsWith('.lnk') || fileName.endsWith('.url')) {
+        shortcutEntries.push(candidatePath)
+      }
+    }
+  }
+  const byScore = (
+    left: { file: string; depth: number },
+    right: { file: string; depth: number }
+  ) =>
+    scoreExecutableCandidate(right.file, application.name, right.depth) -
+    scoreExecutableCandidate(left.file, application.name, left.depth)
+  executableEntries.sort(byScore)
+  iconEntries.sort(byScore)
+  return [
+    ...executableEntries.map((entry) => entry.file),
+    ...shortcutEntries,
+    ...iconEntries.map((entry) => entry.file)
+  ]
+}
+
+let startMenuShortcutCache: Promise<Array<{ path: string; normalizedName: string }>> | null = null
+
+function getStartMenuShortcuts(): Promise<Array<{ path: string; normalizedName: string }>> {
+  if (!startMenuShortcutCache) {
+    startMenuShortcutCache = (async () => {
+      const roots = [
+        process.env.APPDATA
+          ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+          : '',
+        process.env.ProgramData
+          ? path.join(process.env.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+          : ''
+      ].filter(Boolean)
+      const results: Array<{ path: string; normalizedName: string }> = []
+      const pending = roots.map((directory) => ({ directory, depth: 0 }))
+      let inspected = 0
+      while (pending.length > 0 && inspected < 2500) {
+        const current = pending.shift()
+        if (!current) break
+        let entries
+        try {
+          entries = await readdir(current.directory, { withFileTypes: true })
+        } catch {
+          continue
+        }
+        for (const entry of entries) {
+          if (entry.isSymbolicLink()) continue
+          inspected += 1
+          if (inspected > 2500) break
+          const entryPath = path.join(current.directory, entry.name)
+          if (entry.isDirectory()) {
+            if (current.depth < 4) pending.push({ directory: entryPath, depth: current.depth + 1 })
+            continue
+          }
+          if (!entry.isFile()) continue
+          const lowerName = entry.name.toLocaleLowerCase('en-US')
+          if (!lowerName.endsWith('.lnk') && !lowerName.endsWith('.url')) continue
+          results.push({
+            path: entryPath,
+            normalizedName: normalizeName(path.basename(entry.name, path.extname(entry.name)))
+          })
+        }
+      }
+      return results
+    })()
+  }
+  return startMenuShortcutCache
+}
+
 export async function getInstalledApplicationIcon(appId: unknown): Promise<string | null> {
   if (typeof appId !== 'string') return null
   const application = installedApplications.get(appId)
@@ -413,28 +567,26 @@ export async function getInstalledApplicationIcon(appId: unknown): Promise<strin
       // Icon extraction is optional and never affects application discovery.
     }
   }
+  candidates.push(...(await collectInstallLocationIconCandidates(application)))
 
-  if (application.installLocation) {
-    try {
-      const entries = await readdir(application.installLocation, { withFileTypes: true })
-      const iconEntries: string[] = []
-      const executableEntries: string[] = []
-      const shortcutEntries: string[] = []
-      for (const entry of entries) {
-        if (!entry.isFile()) continue
-        const fileName = entry.name.toLocaleLowerCase('en-US')
-        const candidate = path.join(application.installLocation, entry.name)
-        if (fileName.endsWith('.ico') || fileName.endsWith('.png') || fileName.endsWith('.jpg')) iconEntries.push(candidate)
-        else if (fileName.endsWith('.exe') || fileName.endsWith('.dll')) executableEntries.push(candidate)
-        else if (fileName.endsWith('.lnk') || fileName.endsWith('.url')) shortcutEntries.push(candidate)
+  const normalizedName = normalizeName(application.name)
+  if (normalizedName.length >= 3) {
+    const shortcuts = await getStartMenuShortcuts()
+    for (const shortcut of shortcuts) {
+      if (
+        shortcut.normalizedName === normalizedName ||
+        (normalizedName.length >= 5 && shortcut.normalizedName.includes(normalizedName))
+      ) {
+        candidates.push(shortcut.path)
       }
-      candidates.push(...iconEntries, ...shortcutEntries, ...executableEntries)
-    } catch {
-      // Missing or inaccessible install locations are handled with renderer fallbacks.
     }
   }
 
+  const seen = new Set<string>()
   for (const candidate of candidates) {
+    const key = candidate.toLocaleLowerCase('en-US')
+    if (seen.has(key)) continue
+    seen.add(key)
     const icon = await getApplicationIconDataUrl(candidate)
     if (icon) return icon
   }
@@ -458,12 +610,26 @@ async function resolveUninstallExecutable(
   return parsed
 }
 
+function getStoreGameUninstallUri(application: StoredApplication): string | null {
+  if (application.source === 'steam') {
+    const match = /^store:steam:(\d+)$/.exec(application.id)
+    return match ? `steam://uninstall/${match[1]}` : null
+  }
+  if (application.source === 'epic') {
+    const match = /^store:epic:(.+)$/.exec(application.id)
+    return match
+      ? `com.epicgames.launcher://apps/${encodeURIComponent(match[1])}?action=uninstall`
+      : null
+  }
+  return null
+}
+
 export async function launchApplicationUninstaller(
   appId: unknown,
   window: BrowserWindow,
   backupRegistryBeforeUninstall = true
 ): Promise<{
-  status: 'removed' | 'still-registered' | 'cancelled'
+  status: 'removed' | 'still-registered' | 'cancelled' | 'store-launched'
   registryBackupCreated: boolean
 }> {
   if (getDiscansTestRoot()) {
@@ -472,6 +638,28 @@ export async function launchApplicationUninstaller(
   if (typeof appId !== 'string') throw new Error('Uygulama seçimi geçersiz.')
   const application = installedApplications.get(appId)
   if (!application) throw new Error('Uygulama listesi yenilenmiş. Lütfen uygulamayı yeniden seçin.')
+  if (!application.uninstallCommand && application.installationState === 'installed') {
+    const storeUri = getStoreGameUninstallUri(application)
+    if (storeUri) {
+      const launcherName = application.source === 'steam' ? 'Steam' : 'Epic Games'
+      const confirmation = await dialog.showMessageBox(window, {
+        type: 'question',
+        title: 'Oyunu kaldır',
+        message: `${application.name} için ${launcherName} kaldırma penceresi açılsın mı?`,
+        detail:
+          'Kaldırma işlemi mağaza uygulamasında tamamlanır. İşlem bitince Discans listesini yenileyin ve kalan dosyaları tarayın.',
+        buttons: ['Kaldırma Penceresini Aç', 'Vazgeç'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true
+      })
+      if (confirmation.response !== 0) {
+        return { status: 'cancelled', registryBackupCreated: false }
+      }
+      await shell.openExternal(storeUri)
+      return { status: 'store-launched', registryBackupCreated: false }
+    }
+  }
   if (!application.uninstallCommand) {
     throw new Error('Bu uygulama için kayıt defterinde kaldırma komutu bulunamadı.')
   }
@@ -1166,15 +1354,50 @@ async function removeRegistryKey(registryPath: string): Promise<void> {
 async function quarantineSelectedItems(
   items: Array<{ path: string; type: 'directory' | 'file' }>,
   registryPaths: string[]
-): Promise<string | undefined> {
+): Promise<{
+  undoId?: string
+  removedCount: number
+  failures: Array<{ path: string; message: string }>
+}> {
   const uniqueRegistryPaths = [...new Set(registryPaths)]
-  if (items.length === 0 && uniqueRegistryPaths.length === 0) return undefined
+  if (items.length === 0 && uniqueRegistryPaths.length === 0) {
+    return { removedCount: 0, failures: [] }
+  }
   if (getDiscansTestRoot()) {
     if (uniqueRegistryPaths.length > 0) {
       throw new Error('Test kipinde kayıt defteri yedeklemesi kullanılamaz.')
     }
     for (const item of items) {
       await assertDiscansTestPath(item.path, 'Karantinaya alınacak kalıntı')
+    }
+  }
+  for (const registryPath of uniqueRegistryPaths) {
+    if (!isAllowedRegistryPath(registryPath)) {
+      throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
+    }
+  }
+
+  const needsElevation =
+    process.platform === 'win32' &&
+    !getDiscansTestRoot() &&
+    (items.some((item) => pathNeedsElevation(item.path)) ||
+      uniqueRegistryPaths.some(registryPathNeedsElevation)) &&
+    !(await isProcessElevated())
+  if (needsElevation) {
+    const elevated = await quarantineLeftoversElevated(items, uniqueRegistryPaths)
+    if (!elevated.record) {
+      return { removedCount: 0, failures: elevated.failures }
+    }
+    const backupPaths = new Set(
+      (elevated.record.registryBackups ?? []).map((backup) => backup.backupPath)
+    )
+    const movedFileCount = elevated.record.entries.filter(
+      (entry) => !backupPaths.has(entry.originalPath)
+    ).length
+    return {
+      undoId: elevated.record.id,
+      removedCount: movedFileCount + (elevated.record.registryBackups?.length ?? 0),
+      failures: elevated.failures
     }
   }
 
@@ -1184,9 +1407,6 @@ async function quarantineSelectedItems(
     const backupItems: Array<{ path: string; type: 'file' }> = []
     for (let index = 0; index < uniqueRegistryPaths.length; index += 1) {
       const registryPath = uniqueRegistryPaths[index]
-      if (!isAllowedRegistryPath(registryPath)) {
-        throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
-      }
       const backupPath = path.join(backupDirectory, `registry-${index}.reg`)
       await execFileAsync('reg.exe', ['export', registryPath, backupPath, '/y'], {
         timeout: 15_000,
@@ -1214,7 +1434,11 @@ async function quarantineSelectedItems(
         }`
       )
     }
-    return record.id
+    return {
+      undoId: record.id,
+      removedCount: items.length + uniqueRegistryPaths.length,
+      failures: []
+    }
   } finally {
     await rm(backupDirectory, { recursive: true, force: true })
   }
@@ -1383,19 +1607,29 @@ export async function cleanApplicationLeftovers(
   }
 
   let undoId: string | undefined
-  try {
-    undoId = await quarantineSelectedItems(quarantineItemsToMove, registryPathsToQuarantine)
-    removedCount = quarantineItemsToMove.length + registryPathsToQuarantine.length
-  } catch (error) {
-    failures.push({
-      path: [
-        ...quarantineItemsToMove.map((item) => item.path),
-        ...registryPathsToQuarantine
-      ].join(', '),
-      message: `Seçilen kalıntılar güvenli karantinaya alınamadı: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata'
-      }`
-    })
+  if (quarantineItemsToMove.length > 0 || registryPathsToQuarantine.length > 0) {
+    try {
+      const result = await quarantineSelectedItems(
+        quarantineItemsToMove,
+        registryPathsToQuarantine
+      )
+      undoId = result.undoId
+      removedCount = result.removedCount
+      if (result.failures.length > 0) {
+        failures.push(...result.failures)
+        skippedCount += result.failures.length
+      }
+    } catch (error) {
+      failures.push({
+        path: [
+          ...quarantineItemsToMove.map((item) => item.path),
+          ...registryPathsToQuarantine
+        ].join(', '),
+        message: `Seçilen kalıntılar güvenli karantinaya alınamadı: ${describeFileOperationError(
+          error instanceof Error ? error.message : 'Bilinmeyen hata'
+        )}`
+      })
+    }
   }
 
   deepCleanScans.delete(scanId)
@@ -1758,14 +1992,19 @@ export async function cleanOrphanLeftovers(
   let undoId: string | undefined
   if ((testRoot || preferQuarantine) && (directoryItems.length > 0 || registryPaths.length > 0)) {
     try {
-      undoId = await quarantineSelectedItems(directoryItems, registryPaths)
-      removedCount += directoryItems.length + registryPaths.length
+      const result = await quarantineSelectedItems(directoryItems, registryPaths)
+      undoId = result.undoId
+      removedCount += result.removedCount
+      if (result.failures.length > 0) {
+        failures.push(...result.failures)
+        skippedCount += result.failures.length
+      }
     } catch (error) {
       failures.push({
         path: [...directoryItems.map((item) => item.path), ...registryPaths].join(', '),
-        message: `Yetim kalıntılar karantinaya alınamadı: ${
+        message: `Yetim kalıntılar karantinaya alınamadı: ${describeFileOperationError(
           error instanceof Error ? error.message : 'Bilinmeyen hata'
-        }`
+        )}`
       })
     }
   } else {
@@ -1777,7 +2016,9 @@ export async function cleanOrphanLeftovers(
         skippedCount += 1
         failures.push({
           path: item.path,
-          message: error instanceof Error ? error.message : 'Klasör kalıcı olarak silinemedi.'
+          message: describeFileOperationError(
+            error instanceof Error ? error.message : 'Klasör kalıcı olarak silinemedi.'
+          )
         })
       }
     }
@@ -1789,7 +2030,9 @@ export async function cleanOrphanLeftovers(
         skippedCount += 1
         failures.push({
           path: registryPath,
-          message: error instanceof Error ? error.message : 'Kayıt anahtarı silinemedi.'
+          message: describeFileOperationError(
+            error instanceof Error ? error.message : 'Kayıt anahtarı silinemedi.'
+          )
         })
       }
     }

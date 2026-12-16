@@ -34,6 +34,8 @@ const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   removeCategoryItem: (target, action, labels) =>
     ipcRenderer.invoke('disk-storage-analyzer:remove-category-item', target, action, labels),
   scan: (folderPath) => ipcRenderer.invoke('disk-storage-analyzer:scan', folderPath),
+  findDuplicates: (scanId) =>
+    ipcRenderer.invoke('disk-storage-analyzer:find-duplicates', scanId),
   getResultChunk: (scanId, offset, limit): Promise<DiskStorageNodeRecord[]> =>
     ipcRenderer.invoke('disk-storage-analyzer:get-result-chunk', scanId, offset, limit),
   releaseResult: (scanId) => ipcRenderer.invoke('disk-storage-analyzer:release-result', scanId),

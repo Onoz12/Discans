@@ -164,6 +164,7 @@ const IDENTICAL_BY_DESIGN = new Set([
   'Module 03',
   'Module 04',
   'Pause',
+  'Service',
   'Source',
   'Status',
   'Suggestion',

@@ -354,6 +354,20 @@ export default function App() {
     []
   )
 
+  async function handleChooseScanFolder() {
+    setError('')
+    try {
+      const folder = await window.diskStorageAnalyzer?.chooseFolder()
+      if (!folder) return
+      setSelectedDisk(folder)
+      setDashboardResult(null)
+      setCachedSnapshot(null)
+      setScanTrigger(0)
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    }
+  }
+
   async function handleTempCleanup() {
     const activityId = 'temporary-cleanup'
     startActivity(activityId, t('Geçici dosyalar temizleniyor…'))
@@ -575,7 +589,23 @@ export default function App() {
                   </option>
                 ))
               )}
+              {selectedDisk &&
+                !locations.some((location) => location.path === selectedDisk) && (
+                  <option value={selectedDisk}>{selectedDisk}</option>
+                )}
             </select>
+            <button
+              className="button-secondary quick-action"
+              disabled={
+                !desktopAvailable ||
+                scanBusy ||
+                page !== 'dashboard' ||
+                !window.diskStorageAnalyzer?.chooseFolder
+              }
+              onClick={() => void handleChooseScanFolder()}
+            >
+              {t('Klasör Seç…')}
+            </button>
             <button
               className="button-secondary quick-action"
               disabled={!desktopAvailable || !selectedDisk || scanBusy || page !== 'dashboard'}
@@ -718,7 +748,7 @@ export default function App() {
                 disabled={quickActionBusy}
                 onClick={() => void handleUndoTempCleanup()}
               >
-                Geri Al
+                {t('Geri Al')}
               </button>
             )}
           </div>
@@ -742,6 +772,7 @@ export default function App() {
           <ModuleErrorBoundary key="uninstaller" moduleName={t('Uygulama Kaldırıcı')}>
             <UninstallerSection
               defaultScanDepth={settings.defaultLeftoverScanDepth}
+              preferQuarantine={settings.preferQuarantine}
               sizeUnit={settings.displaySizeUnit}
               sortOrder={settings.listSortOrder}
               contextMenuAction={pendingApplicationContextAction}

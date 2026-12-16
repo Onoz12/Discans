@@ -16,6 +16,14 @@ import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { QuarantineRecordSummary } from '../shared/app-settings'
 import { assertDiscansTestPath, getDiscansTestRoot } from './discans-test-scope.ts'
+import {
+  describeFileOperationError,
+  isProcessElevated,
+  runElevatedCleanup,
+  runElevatedRestore,
+  type ElevatedRestoreItemPlan,
+  type ElevatedRestoreRegistryPlan
+} from './elevated-quarantine.ts'
 import { isProtectedPath } from './protected-paths.ts'
 
 const execFileAsync = promisify(execFile)
@@ -34,6 +42,7 @@ export interface QuarantineRecord {
   entries: QuarantineEntry[]
   status?: 'pending' | 'committed'
   registryBackups?: Array<{ registryPath: string; backupPath: string }>
+  elevated?: boolean
 }
 
 export interface QuarantineOptions {
@@ -485,6 +494,18 @@ export async function quarantineItems(
           continue
         }
         if (await pathExists(entry.originalPath)) {
+          try {
+            const originalSize = await getQuarantineEntrySize(entry.originalPath)
+            const copySize = await getQuarantineEntrySize(entry.quarantinePath)
+            if (originalSize === copySize) {
+              await rm(entry.quarantinePath, { recursive: entry.type === 'directory', force: true })
+              entry.moved = false
+              await writeQuarantineRecord(record)
+              continue
+            }
+          } catch {
+            // Fall through and keep both copies when the comparison fails.
+          }
           rollbackFailures.push(`Orijinal ve karantina kopyası birlikte bulundu: ${entry.originalPath}`)
           continue
         }
@@ -528,6 +549,118 @@ export async function quarantineItems(
     }
     throw error
   }
+}
+
+export async function quarantineLeftoversElevated(
+  items: Array<{ path: string; type: 'directory' | 'file' }>,
+  registryPaths: string[]
+): Promise<{
+  record: QuarantineRecord | null
+  failures: Array<{ path: string; message: string }>
+}> {
+  if (process.platform !== 'win32') {
+    throw new Error('Yönetici izniyle temizlik yalnızca Windows üzerinde kullanılabilir.')
+  }
+  const invalidRegistryPath = registryPaths.find(
+    (registryPath) => !isRestorableRegistryPath(registryPath)
+  )
+  if (invalidRegistryPath) {
+    throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
+  }
+  await loadQuarantineRecords()
+  const recordId = randomUUID()
+  const recordDirectory = getRecordDirectoryById(recordId)
+  const itemPlans = items.map((item, index) => ({
+    index,
+    source: path.resolve(item.path),
+    destination: path.join(recordDirectory, `${index}-${path.basename(item.path) || 'item'}`),
+    type: item.type
+  }))
+  const registryPlans = registryPaths.map((registryPath, index) => ({
+    index,
+    registryPath,
+    backupPath: path.join(recordDirectory, `registry-${index}.reg`)
+  }))
+  const resultPath = path.join(recordDirectory, '.elevated-result.json')
+  await mkdir(recordDirectory, { recursive: true })
+  const failures: Array<{ path: string; message: string }> = []
+  let runResult
+  try {
+    runResult = await runElevatedCleanup(itemPlans, registryPlans, resultPath)
+  } catch (error) {
+    await rm(recordDirectory, { recursive: true, force: true }).catch(() => {})
+    failures.push({
+      path: [...items.map((item) => item.path), ...registryPaths].join(', '),
+      message: describeFileOperationError(
+        error instanceof Error ? error.message : 'Yönetici izniyle temizlik başlatılamadı.'
+      )
+    })
+    return { record: null, failures }
+  }
+  await rm(resultPath, { force: true }).catch(() => {})
+  const entries: QuarantineEntry[] = []
+  const registryBackups: Array<{ registryPath: string; backupPath: string }> = []
+  for (const entry of runResult.items) {
+    const plan = itemPlans[entry.index]
+    if (!plan) continue
+    if (entry.success) {
+      entries.push({
+        originalPath: plan.source,
+        quarantinePath: plan.destination,
+        type: plan.type,
+        moved: true
+      })
+    } else {
+      failures.push({
+        path: plan.source,
+        message: describeFileOperationError(entry.error ?? 'Öğe karantinaya taşınamadı.')
+      })
+    }
+  }
+  for (const entry of runResult.registry) {
+    const plan = registryPlans[entry.index]
+    if (!plan) continue
+    if (entry.success) {
+      const backupOriginalPath = path.join(recordDirectory, `.registry-${entry.index}.source`)
+      registryBackups.push({ registryPath: plan.registryPath, backupPath: backupOriginalPath })
+      entries.push({
+        originalPath: backupOriginalPath,
+        quarantinePath: plan.backupPath,
+        type: 'file',
+        moved: true
+      })
+    } else {
+      failures.push({
+        path: plan.registryPath,
+        message: describeFileOperationError(entry.error ?? 'Kayıt defteri girdisi silinemedi.')
+      })
+    }
+  }
+  if (entries.length === 0) {
+    await rm(recordDirectory, { recursive: true, force: true }).catch(() => {})
+    return { record: null, failures }
+  }
+  const record: QuarantineRecord = {
+    id: recordId,
+    createdAt: Date.now(),
+    entries,
+    status: 'committed',
+    elevated: true,
+    ...(registryBackups.length > 0 ? { registryBackups } : {})
+  }
+  try {
+    await writeQuarantineRecord(record)
+  } catch (error) {
+    failures.push({
+      path: recordDirectory,
+      message: `Karantina kaydı yazılamadı; taşınan öğeler korundu: ${
+        error instanceof Error ? error.message : 'Bilinmeyen hata.'
+      }`
+    })
+    return { record: null, failures }
+  }
+  quarantineRecords.set(record.id, record)
+  return { record, failures }
 }
 
 function isProtectedRestoreTarget(resolvedPath: string): boolean {
@@ -594,6 +727,104 @@ async function assertRestoreTargetAllowed(originalPath: unknown): Promise<void> 
   }
 }
 
+async function restoreElevatedQuarantineRecord(
+  record: QuarantineRecord
+): Promise<{ restoredCount: number; failures: Array<{ path: string; message: string }> }> {
+  const failures: Array<{ path: string; message: string }> = []
+  const itemPlans: ElevatedRestoreItemPlan[] = []
+  const registryPlans: ElevatedRestoreRegistryPlan[] = []
+  const backupByPath = new Map(
+    (record.registryBackups ?? []).map((backup) => [backup.backupPath, backup] as const)
+  )
+  for (const entry of record.entries) {
+    const backup = backupByPath.get(entry.originalPath)
+    if (backup) {
+      if (!isRestorableRegistryPath(backup.registryPath)) {
+        failures.push({ path: backup.registryPath, message: 'Kayıt defteri yedeği doğrulanamadı.' })
+        continue
+      }
+      registryPlans.push({
+        index: registryPlans.length,
+        registryPath: backup.registryPath,
+        backupPath: entry.quarantinePath
+      })
+      continue
+    }
+    try {
+      getRecordEntryDirectory(record, entry)
+      await assertRestoreTargetAllowed(entry.originalPath)
+    } catch (error) {
+      failures.push({
+        path: entry.originalPath,
+        message: error instanceof Error ? error.message : 'Geri yükleme yolu doğrulanamadı.'
+      })
+      continue
+    }
+    itemPlans.push({
+      index: itemPlans.length,
+      originalPath: entry.originalPath,
+      quarantinePath: entry.quarantinePath,
+      type: entry.type
+    })
+  }
+  let restoredCount = 0
+  const recordDirectory = getRecordDirectory(record)
+  const resultPath = path.join(recordDirectory, '.elevated-restore-result.json')
+  if (itemPlans.length > 0 || registryPlans.length > 0) {
+    try {
+      const runResult = await runElevatedRestore(itemPlans, registryPlans, resultPath)
+      for (const entry of runResult.items) {
+        const plan = itemPlans[entry.index]
+        if (!plan) continue
+        if (entry.success) restoredCount += 1
+        else {
+          failures.push({
+            path: plan.originalPath,
+            message: describeFileOperationError(entry.error ?? 'Öğe geri yüklenemedi.')
+          })
+        }
+      }
+      for (const entry of runResult.registry) {
+        const plan = registryPlans[entry.index]
+        if (!plan) continue
+        if (entry.success) {
+          restoredCount += 1
+          await rm(plan.backupPath, { force: true }).catch(() => {})
+        } else {
+          failures.push({
+            path: plan.registryPath,
+            message: describeFileOperationError(entry.error ?? 'Kayıt defteri girdisi geri yüklenemedi.')
+          })
+        }
+      }
+    } catch (error) {
+      const message = describeFileOperationError(
+        error instanceof Error ? error.message : 'Geri yükleme başlatılamadı.'
+      )
+      for (const plan of itemPlans) failures.push({ path: plan.originalPath, message })
+      for (const plan of registryPlans) failures.push({ path: plan.registryPath, message })
+    }
+  }
+  await rm(resultPath, { force: true }).catch(() => {})
+  if (failures.length === 0) {
+    const entryDirectories = new Set<string>()
+    for (const entry of record.entries) {
+      try {
+        entryDirectories.add(getRecordEntryDirectory(record, entry))
+      } catch {
+        // Entries with invalid paths were already reported as failures above.
+      }
+    }
+    for (const directory of entryDirectories) {
+      await rm(directory, { recursive: true, force: true })
+    }
+    await rm(recordDirectory, { recursive: true, force: true })
+    quarantineRecords.delete(record.id)
+    await rm(path.join(getQuarantineRoot(), `${record.id}.json`), { force: true })
+  }
+  return { restoredCount, failures }
+}
+
 export async function restoreQuarantineRecord(
   recordId: unknown,
   options: QuarantineOptions = {}
@@ -610,6 +841,9 @@ export async function restoreQuarantineRecord(
     if ((record.registryBackups ?? []).length > 0) {
       throw new Error('Test kipinde kayıt defteri yedeği geri yüklenemez.')
     }
+  }
+  if (process.platform === 'win32' && record.elevated && !(await isProcessElevated())) {
+    return restoreElevatedQuarantineRecord(record)
   }
 
   let restoredCount = 0

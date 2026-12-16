@@ -12,9 +12,15 @@ import type {
   DeepCleanScanResult,
   InstalledApplication,
   LeftoverScanDepth,
+  LeftoverScanProgress,
+  OrphanCandidate,
   OrphanScanResult
 } from '../../shared/uninstaller'
 import { ReportableError } from './FeedbackWidget'
+import LeftoverWizard, {
+  type LeftoverCleanupSummary,
+  type LeftoverWizardStep
+} from './LeftoverWizard'
 import ListSortControl from './ListSortControl'
 import LoadingStatus from './LoadingStatus'
 import { announceQuarantineChanged } from './quarantine-events'
@@ -59,10 +65,20 @@ const APPLICATION_ROW_HEIGHT = 76
 const APPLICATION_CARD_HEIGHT = 68
 const APPLICATION_OVERSCAN = 3
 const ICON_REQUEST_IDLE_DELAY_MS = 100
+const SCAN_AFTER_UNINSTALL_STORAGE_KEY = 'discans:scan-leftovers-after-uninstall'
+
+function readScanAfterUninstallPreference(): boolean {
+  try {
+    return window.localStorage.getItem(SCAN_AFTER_UNINSTALL_STORAGE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
 
 export default function UninstallerSection({
   compact = false,
   defaultScanDepth = 'safe',
+  preferQuarantine = true,
   sizeUnit = 'auto',
   sortOrder = 'size-desc',
   onSortOrderChange = () => {},
@@ -71,6 +87,7 @@ export default function UninstallerSection({
 }: {
   compact?: boolean
   defaultScanDepth?: LeftoverScanDepth
+  preferQuarantine?: boolean
   sizeUnit?: 'auto' | 'gb' | 'mb'
   sortOrder?: ListSortOrder
   onSortOrderChange?: (value: ListSortOrder) => void
@@ -102,6 +119,17 @@ export default function UninstallerSection({
   const [orphanScan, setOrphanScan] = useState<OrphanScanResult | null>(null)
   const [selectedOrphanCandidates, setSelectedOrphanCandidates] = useState<string[]>([])
   const [orphanUndoId, setOrphanUndoId] = useState<string | null>(null)
+  const [scanAfterUninstall, setScanAfterUninstall] = useState(
+    readScanAfterUninstallPreference
+  )
+  const [wizardStep, setWizardStep] = useState<LeftoverWizardStep | 'idle'>('idle')
+  const [wizardAppName, setWizardAppName] = useState('')
+  const [leftoverProgress, setLeftoverProgress] = useState<LeftoverScanProgress | null>(null)
+  const [wizardError, setWizardError] = useState('')
+  const [cleanupSummary, setCleanupSummary] = useState<LeftoverCleanupSummary | null>(null)
+  const [lastRemovedApp, setLastRemovedApp] = useState<InstalledApplication | null>(null)
+  const activeLeftoverScanId = useRef<string | null>(null)
+  const leftoverScanCancelled = useRef(false)
   const [iconMap, setIconMap] = useState<Record<string, string | null>>({})
   const iconQueue = useRef<InstalledApplication[]>([])
   const requestedIcons = useRef(new Set<string>())
@@ -208,6 +236,7 @@ export default function UninstallerSection({
   useEffect(() => {
     return window.uninstaller?.onLeftoverScanProgress((requestId, progress) => {
       const isOrphanScan = requestId.startsWith('orphan-scan-')
+      if (activeLeftoverScanId.current === requestId) setLeftoverProgress(progress)
       const count = progress.scannedEntries.toLocaleString(getIntlLocale())
       let label: string
       if (progress.stage === 'verifying') {
@@ -297,7 +326,17 @@ export default function UninstallerSection({
     setSelectedCandidates([])
     setError('')
     setMessage('')
+    setLastRemovedApp(null)
   }, [])
+
+  useEffect(() => {
+    if (wizardStep === 'idle' || wizardStep === 'scanning' || wizardStep === 'cleaning') return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeLeftoverWizard()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [wizardStep])
 
   useEffect(() => {
     if (selectedApp?.installationState === 'orphaned') {
@@ -307,15 +346,23 @@ export default function UninstallerSection({
 
   async function handleUninstall(application = selectedApp) {
     if (!application) return
+    const scanAfter = scanAfterUninstall
     const activityId = createActivityId('uninstall')
     startActivity(activityId, t('Uygulama kaldırılıyor…'))
     setBusy(true)
     setError('')
     setMessage('')
     setDeepClean(null)
+    setLastRemovedApp(null)
     try {
       const result = await window.uninstaller.launchUninstaller(application.id)
       if (result.registryBackupCreated) announceQuarantineChanged()
+      if (result.status === 'store-launched') {
+        const message = `${t('Mağaza kaldırma penceresi açıldı.')} ${t('İşlemi mağaza uygulamasında tamamlayıp listeyi yenileyin.')}`
+        setMessage(message)
+        announceToast(t('Mağaza kaldırma penceresi açıldı.'))
+        return
+      }
       await loadApplications(true)
       const statusMessage =
         result.status === 'removed'
@@ -327,6 +374,14 @@ export default function UninstallerSection({
       if (result.status !== 'cancelled') announceToast(statusMessage)
       if (result.registryBackupCreated) {
         announceToast(t('Kaldırma öncesi kayıt defteri yedeği Karantina sayfasında saklandı.'))
+      }
+      if (result.status === 'removed') {
+        setSelectedApp(null)
+        if (scanAfter) {
+          await handleScanLeftovers(application)
+        } else {
+          setLastRemovedApp(application)
+        }
       }
     } catch (cause) {
       const message = t('Hata: {error}', { error: getErrorMessage(cause) })
@@ -355,9 +410,10 @@ export default function UninstallerSection({
   async function handleScanLeftovers(application = selectedApp) {
     if (!application) return
     const activityId = createActivityId('leftover-scan')
-    let cancellationRequested = false
+    leftoverScanCancelled.current = false
+    activeLeftoverScanId.current = activityId
     startActivity(activityId, t('Kalıntılar taranıyor…'), async () => {
-      cancellationRequested = true
+      leftoverScanCancelled.current = true
       await window.uninstaller.cancelLeftoverScan(activityId)
     })
     setBusy(true)
@@ -365,6 +421,19 @@ export default function UninstallerSection({
     setMessage('')
     setDeepClean(null)
     setSelectedCandidates([])
+    setCleanupUndoId(null)
+    setCleanupSummary(null)
+    setWizardError('')
+    setWizardAppName(application.name)
+    setWizardStep('scanning')
+    setLeftoverProgress({
+      stage: 'verifying',
+      scannedEntries: 0,
+      currentPath: application.installLocation || ''
+    })
+    setSelectedCleanupApp(application)
+    setSelectedApp(null)
+    setLastRemovedApp(null)
     try {
       const result = await window.uninstaller.scanLeftovers(
         application.id,
@@ -377,22 +446,52 @@ export default function UninstallerSection({
           .filter((candidate) => candidate.confidence === 'high')
           .map((candidate) => candidate.id)
       )
-      setSelectedApp(null)
       setSelectedCleanupApp(application)
+      setLeftoverProgress(null)
+      setWizardStep('results')
       setMessage(
         result.candidates.length > 0
           ? t('{count} olası kalıntı bulundu. Silmek istediklerinizi seçin.', { count: result.candidates.length })
           : t('Bu uygulamayla eşleşen kalıntı bulunamadı.')
       )
     } catch (cause) {
-      if (cancellationRequested) {
+      if (leftoverScanCancelled.current) {
+        setWizardStep('idle')
+        setLeftoverProgress(null)
         setMessage(t('Tarama iptal edildi.'))
       } else {
-        setError(getErrorMessage(cause))
+        setWizardError(getErrorMessage(cause))
+        setLeftoverProgress(null)
+        setWizardStep('error')
       }
     } finally {
+      if (activeLeftoverScanId.current === activityId) activeLeftoverScanId.current = null
       endActivity(activityId)
       setBusy(false)
+    }
+  }
+
+  function closeLeftoverWizard() {
+    if (wizardStep === 'scanning' || wizardStep === 'cleaning') return
+    setWizardStep('idle')
+    setLeftoverProgress(null)
+    setWizardError('')
+    setCleanupSummary(null)
+  }
+
+  function handleCancelLeftoverScan() {
+    const requestId = activeLeftoverScanId.current
+    if (!requestId) return
+    leftoverScanCancelled.current = true
+    void window.uninstaller.cancelLeftoverScan(requestId)
+  }
+
+  function updateScanAfterUninstall(checked: boolean) {
+    setScanAfterUninstall(checked)
+    try {
+      window.localStorage.setItem(SCAN_AFTER_UNINSTALL_STORAGE_KEY, checked ? '1' : '0')
+    } catch {
+      // The preference stays active for this session when storage is unavailable.
     }
   }
 
@@ -500,18 +599,20 @@ export default function UninstallerSection({
 
   async function handleCleanLeftovers() {
     if (!deepClean || selectedCandidates.length === 0) return
+    const scan = deepClean
+    const candidateIds = [...selectedCandidates]
     const activityId = createActivityId('leftover-cleanup')
     startActivity(activityId, t('Kalıntılar temizleniyor…'))
     setBusy(true)
     setError('')
     setMessage('')
+    setWizardError('')
+    setWizardAppName(scan.appName)
+    setWizardStep('cleaning')
     try {
-      const result = await window.uninstaller.cleanLeftovers(
-        deepClean.scanId,
-        selectedCandidates
-      )
-      const cleanedCandidates = deepClean.candidates.filter((candidate) =>
-        selectedCandidates.includes(candidate.id)
+      const result = await window.uninstaller.cleanLeftovers(scan.scanId, candidateIds)
+      const cleanedCandidates = scan.candidates.filter((candidate) =>
+        candidateIds.includes(candidate.id)
       )
       const knownBytes =
         cleanedCandidates.length === result.removedCount &&
@@ -539,7 +640,23 @@ export default function UninstallerSection({
           'error'
         )
       }
+      if (result.removedCount === 0 && result.failures.length > 0) {
+        setWizardError(
+          result.failures.map((failure) => `${failure.path}: ${failure.message}`).join('\n')
+        )
+        setWizardStep('results')
+        return
+      }
       setCleanupUndoId(result.undoId ?? null)
+      setCleanupSummary({
+        appName: scan.appName,
+        removedCount: result.removedCount,
+        skippedCount: result.skippedCount,
+        cleanedBytes,
+        knownBytes,
+        undoId: result.undoId ?? null,
+        failures: result.failures
+      })
       const failureDetails = result.failures
         .map((failure) => `${failure.path}: ${failure.message}`)
         .join('\n')
@@ -552,10 +669,13 @@ export default function UninstallerSection({
           failureDetails ? `\n${t('Tamamlanamayanlar:')}\n${failureDetails}` : ''
         }`
       )
+      setWizardStep('cleaned')
     } catch (cause) {
       const message = getErrorMessage(cause)
       setError(message)
       announceToast(t('Hata: {error}', { error: message }), 'error')
+      setWizardError(message)
+      setWizardStep('results')
     } finally {
       endActivity(activityId)
       setBusy(false)
@@ -569,10 +689,32 @@ export default function UninstallerSection({
     setBusy(true)
     setError('')
     setMessage('')
+    setWizardError('')
     try {
       const result = await window.uninstaller.undoCleanup(cleanupUndoId)
       announceQuarantineChanged()
+      if (result.failures.length > 0 && (result.restoredCount ?? 0) === 0) {
+        const failureMessage = result.failures
+          .map((failure) => `${failure.path}: ${failure.message}`)
+          .join('\n')
+        setWizardError(failureMessage)
+        setError(
+          t('Hata: {error}', {
+            error: result.failures[0]?.message ?? t('Beklenmeyen bir hata oluştu.')
+          })
+        )
+        announceToast(
+          t('Hata: {error}', {
+            error: result.failures[0]?.message ?? t('Beklenmeyen bir hata oluştu.')
+          }),
+          'error'
+        )
+        await loadApplications()
+        return
+      }
       setCleanupUndoId(null)
+      setCleanupSummary(null)
+      if (wizardStep === 'cleaned') setWizardStep('idle')
       await loadApplications()
       setMessage(
         `${t('{count} öğe geri alındı.', { count: result.restoredCount ?? 0 })}${
@@ -736,6 +878,26 @@ export default function UninstallerSection({
         )}
       </div>
 
+      {lastRemovedApp && wizardStep === 'idle' && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-accent/5 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">
+              {t('{name} kaldırıldı.', { name: lastRemovedApp.name })}
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-muted">
+              {t('Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.')}
+            </p>
+          </div>
+          <button
+            className="button-primary shrink-0"
+            disabled={busy}
+            onClick={() => void handleScanLeftovers(lastRemovedApp)}
+          >
+            {t('Artakalanları Tara')}
+          </button>
+        </div>
+      )}
+
       <div className="mb-5 flex flex-wrap gap-3" aria-label={t('Yüklü yazılım kategorileri')}>
         {(
           [
@@ -862,14 +1024,14 @@ export default function UninstallerSection({
                   />
                   <span className="min-w-0">
                     <span className="block text-xs uppercase text-muted">
-                      {candidate.type} · {candidate.confidence === 'high'
+                      {getOrphanTypeLabel(candidate.type)} · {candidate.confidence === 'high'
                         ? t('Yüksek güven')
                         : candidate.confidence === 'medium'
                           ? t('Orta güven')
                           : t('Düşük güven')}
                     </span>
                     <span className="mt-1 block break-all text-sm">{candidate.path}</span>
-                    <span className="mt-1 block text-xs text-muted">{t('Origin')}: {candidate.origin}</span>
+                    <span className="mt-1 block text-xs text-muted">{t('Kaynak')}: {candidate.origin}</span>
                     <span className="mt-1 block text-xs text-muted">{candidate.reason}</span>
                     {candidate.sizeBytes !== null && (
                       <span className="mt-1 block text-xs text-muted">
@@ -1045,11 +1207,19 @@ export default function UninstallerSection({
                     disabled={busy || selectedCandidates.length === 0}
                     onClick={() => void handleCleanLeftovers()}
                   >
-                    {t('Seçilenleri Temizle (Karantinaya Al)')} ({selectedCandidates.length})
+                    {preferQuarantine
+                      ? t('Seçilenleri Temizle (Karantinaya Al)')
+                      : t('Seçilenleri Kalıcı Olarak Sil')} ({selectedCandidates.length})
                   </button>
                   {selectedCandidates.length > 0 && (
                     <p className="mt-3 text-xs leading-5 text-yellow-200">
-                      {t('{count} öğe karantinaya alınacak ve geri alınabilir.', { count: selectedCandidates.length })}
+                      {preferQuarantine
+                        ? t('{count} öğe karantinaya alınacak ve geri alınabilir.', {
+                            count: selectedCandidates.length
+                          })
+                        : t('{count} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.', {
+                            count: selectedCandidates.length
+                          })}
                     </p>
                   )}
                 </>
@@ -1112,21 +1282,52 @@ export default function UninstallerSection({
               <Detail label={t('Yükleme yolu')} value={selectedApp.installLocation || t('Bilinmiyor')} />
               <Detail
                 label={t('Kaldırma komutu')}
-                value={selectedApp.uninstallCommand || t('Kullanılamıyor')}
+                value={
+                  selectedApp.uninstallCommand ||
+                  (isStoreSource(selectedApp)
+                    ? t('Mağaza uygulaması üzerinden kaldırılır')
+                    : t('Kullanılamıyor'))
+                }
               />
             </dl>
-            <div className="mt-6 flex flex-wrap gap-3 border-t border-white/10 pt-5">
-              {selectedApp.source === 'registry' && (
+            {selectedApp.installationState === 'installed' &&
+              selectedApp.source === 'registry' &&
+              selectedApp.uninstallCommand && (
+                <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border border-accent/25 bg-accent/[0.05] p-4">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 accent-lime-400"
+                    checked={scanAfterUninstall}
+                    disabled={busy}
+                    onChange={(event) => updateScanAfterUninstall(event.target.checked)}
+                  />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                      {t('Kaldır ve artakalanları tara')}
+                      <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+                        {t('Önerilen')}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-xs leading-5 text-muted">
+                      {t('Kaldırma bittikten sonra kalan dosya ve kayıtlar taranır; sonuçları siz onaylarsınız. Hiçbir şey otomatik silinmez.')}
+                    </span>
+                  </span>
+                </label>
+              )}
+            <div className="mt-4 flex flex-wrap gap-3 border-t border-white/10 pt-5">
+              {(selectedApp.source === 'registry' || isStoreUninstallable(selectedApp)) && (
                 <button
                   className="button-primary"
                   disabled={
                     busy ||
                     selectedApp.installationState !== 'installed' ||
-                    !selectedApp.uninstallCommand
+                    (!isStoreSource(selectedApp) && !selectedApp.uninstallCommand)
                   }
                   onClick={() => void handleUninstall()}
                 >
-                  {t('Kaldırıcıyı Başlat')}
+                  {isStoreSource(selectedApp)
+                    ? t('Mağaza Kaldırıcısını Aç')
+                    : t('Kaldırıcıyı Başlat')}
                 </button>
               )}
               <button
@@ -1165,6 +1366,40 @@ export default function UninstallerSection({
             </div>
           </article>
         </div>
+      )}
+
+      {wizardStep !== 'idle' && (
+        <LeftoverWizard
+          step={wizardStep}
+          appName={wizardAppName}
+          progress={leftoverProgress}
+          scan={deepClean}
+          selectedCandidates={selectedCandidates}
+          scanDepth={scanDepth}
+          preferQuarantine={preferQuarantine}
+          busy={busy}
+          error={wizardError}
+          cleanupSummary={cleanupSummary}
+          sizeUnit={sizeUnit}
+          onDepthChange={setScanDepth}
+          onRescan={() => {
+            if (selectedCleanupApp) void handleScanLeftovers(selectedCleanupApp)
+          }}
+          onCancelScan={handleCancelLeftoverScan}
+          onToggleCandidate={toggleCandidate}
+          onSelectAll={() => {
+            if (!deepClean) return
+            setSelectedCandidates(
+              deepClean.candidates
+                .filter((candidate) => candidate.confidence !== 'low')
+                .map((candidate) => candidate.id)
+            )
+          }}
+          onClearSelection={() => setSelectedCandidates([])}
+          onClean={() => void handleCleanLeftovers()}
+          onUndoCleanup={() => void handleUndoCleanup()}
+          onClose={closeLeftoverWizard}
+        />
       )}
 
       {(error || message) && (
@@ -1211,6 +1446,27 @@ function getCategoryLabel(category: InstalledApplication['category']): string {
       return t('Mod / Araç')
     case 'desktop-application':
       return t('Masaüstü uygulaması')
+  }
+}
+
+function isStoreSource(application: InstalledApplication): boolean {
+  return application.source === 'steam' || application.source === 'epic'
+}
+
+function isStoreUninstallable(application: InstalledApplication): boolean {
+  return isStoreSource(application) && application.installationState === 'installed'
+}
+
+function getOrphanTypeLabel(type: OrphanCandidate['type']): string {
+  switch (type) {
+    case 'directory':
+      return t('Klasör')
+    case 'registry-key':
+      return t('Kayıt defteri girdisi')
+    case 'startup':
+      return t('Başlangıç öğesi')
+    case 'service':
+      return t('Hizmet')
   }
 }
 

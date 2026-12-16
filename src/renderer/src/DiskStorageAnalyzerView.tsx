@@ -58,11 +58,11 @@ function getErrorMessage(error: unknown): string {
 }
 
 const registryGroups = [
-  { key: 'game', label: t('Oyunlar'), category: 'game', color: '#a3e635' },
-  { key: 'mod-tool', label: t('Oyun modları ve araçları'), category: 'mod-tool', color: '#c084fc' },
-  { key: 'microsoft', label: t('Microsoft uygulamaları'), category: 'microsoft', color: '#38bdf8' },
-  { key: 'application', label: t('Uygulamalar'), category: 'application', color: '#34d399' },
-  { key: 'media', label: t('Büyük dosyalar ve medya'), category: 'media', color: '#fb923c' }
+  { key: 'game', label: 'Oyunlar', color: '#a3e635' },
+  { key: 'mod-tool', label: 'Oyun modları ve araçları', color: '#c084fc' },
+  { key: 'microsoft', label: 'Microsoft uygulamaları', color: '#38bdf8' },
+  { key: 'application', label: 'Uygulamalar', color: '#34d399' },
+  { key: 'media', label: 'Büyük dosyalar ve medya', color: '#fb923c' }
 ] as const
 
 type RegistryGroupKey = (typeof registryGroups)[number]['key']

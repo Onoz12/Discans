@@ -135,6 +135,44 @@ async function findUsedTranslationKeys(): Promise<Set<string>> {
   return usedKeys
 }
 
+const IDENTICAL_BY_DESIGN = new Set([
+  'App & Game Uninstaller',
+  'Developed by Onoz12',
+  'Disk Storage Analyzer',
+  'Epic Games',
+  'GOG Galaxy',
+  'GitHub: Onoz12/Discans',
+  'MOD',
+  'Microsoft',
+  'Origin',
+  'Xbox / Microsoft',
+  'of scan',
+  '{count} files could not be restored.',
+  '{count} files restored.',
+  '{count} temporary files cleaned · {size}',
+  // Words that are spelled the same in English and the target language.
+  'AP',
+  'Application',
+  'Applications',
+  'Description',
+  'Document',
+  'Documents',
+  'Error: {error}',
+  'Feedback',
+  'LIVE',
+  'Mod / Tool',
+  'Module 03',
+  'Module 04',
+  'Pause',
+  'Source',
+  'Status',
+  'Suggestion',
+  'Type',
+  'Updates',
+  'Version',
+  '{count} min'
+])
+
 function getPlaceholders(value: string): string[] {
   return [...value.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).sort()
 }
@@ -177,6 +215,7 @@ for (const [locale, catalog] of Object.entries(catalogs)) {
       : [...referenceKeys]
           .filter((key) => typeof catalog[key] === 'string' && catalog[key].trim())
           .filter((key) => catalog[key] === tr[key] || (locale !== 'en' && catalog[key] === catalogs.en[key]))
+          .filter((key) => !IDENTICAL_BY_DESIGN.has(catalog[key]))
           .sort()
 
   console.log(
@@ -198,6 +237,10 @@ for (const [locale, catalog] of Object.entries(catalogs)) {
 
 for (const message of errors) console.error(`ERROR ${message}`)
 for (const message of warnings) console.warn(`WARN ${message}`)
+
+for (const message of warnings) {
+  errors.push(message.replace(/^[^:]+: possibly untranslated values:/, 'WARN'))
+}
 
 if (errors.length > 0) {
   console.error(`i18n check failed with ${errors.length} error group(s).`)

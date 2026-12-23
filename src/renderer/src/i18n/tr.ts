@@ -528,4 +528,9 @@ export const tr: Record<string, string> = {
   "{name} kaldırıldı.": "{name} kaldırıldı.",
   "Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.": "Artakalan dosya ve kayıtları taramak ister misiniz? Hiçbir şey otomatik silinmez.",
   "Tamam": "Tamam",
+  "Önce seçili klasörü tarayın.": "Önce seçili klasörü tarayın.",
+  "Bu klasörde temizlenecek geçici dosya bulunamadı.": "Bu klasörde temizlenecek geçici dosya bulunamadı.",
+  "Klasör değişti; temizlik iptal edildi.": "Klasör değişti; temizlik iptal edildi.",
+  "Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.": "Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.",
+  "Son tarama: {time}": "Son tarama: {time}",
 }

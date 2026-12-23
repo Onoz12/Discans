@@ -12,6 +12,7 @@ import {
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { InstalledApplication } from '../../shared/uninstaller'
+import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
 import type { AppSettings, ListSortOrder } from '../../shared/app-settings'
 import type {
   NativeContextMenuAction,
@@ -110,6 +111,8 @@ interface DiskStorageAnalyzerViewProps {
     fileSummaries: DiskStorageScanSummary['fileSummaries']
     modFolders: DiskStorageScanSummary['modFolders']
     cachedAt: number
+    scannedAt?: number
+    folderState?: DiskStorageFolderState
     isStale?: boolean
   } | null
   settings: AppSettings
@@ -117,7 +120,8 @@ interface DiskStorageAnalyzerViewProps {
     result: DiskStorageResult | null,
     fileSummaries?: StorageCategoryFileSummaries,
     modFolders?: DiskStorageScanSummary['modFolders'],
-    isStale?: boolean
+    isStale?: boolean,
+    scanMeta?: { scannedAt: number; folderState: DiskStorageFolderState }
   ) => void
   onBusyChange: (busy: boolean) => void
   onPreparingChange: (preparing: boolean) => void
@@ -309,7 +313,13 @@ export default function DiskStorageAnalyzerView({
         if (!rootNode || nodesByPath.size !== scanSummary.nodeCount) {
           throw new Error(t('Tarama sonucu eksik alındı. Lütfen yeniden tarayın.'))
         }
-        const { scanId: _scanId, nodeCount: _nodeCount, ...resultSummary } = scanSummary
+        const {
+          scanId: _scanId,
+          nodeCount: _nodeCount,
+          scannedAt: _scannedAt,
+          folderState: _folderState,
+          ...resultSummary
+        } = scanSummary
         scanResult = { ...resultSummary, children: rootNode.children }
       } finally {
         await api.releaseResult(scanSummary.scanId)
@@ -318,7 +328,10 @@ export default function DiskStorageAnalyzerView({
       setResult(scanResult)
       setScanId(scanSummary.scanId)
       setDataStale(false)
-      onResult(scanResult, scanSummary.fileSummaries, scanSummary.modFolders)
+      onResult(scanResult, scanSummary.fileSummaries, scanSummary.modFolders, false, {
+        scannedAt: scanSummary.scannedAt,
+        folderState: scanSummary.folderState
+      })
       return true
     } catch (cause) {
       if (activeRequest !== requestId.current) return false
@@ -706,9 +719,23 @@ export default function DiskStorageAnalyzerView({
         </div>
       )}
       {dataStale && result && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-yellow-400/25 bg-yellow-400/5 px-4 py-3 text-sm text-yellow-100" role="status">
-          <span>{t('Veriler eskimiş olabilir.')}</span>
-          <button className="button-secondary" disabled={busy} onClick={() => void handleScan()}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-yellow-400/30 bg-yellow-400/10 px-4 py-3 text-sm text-yellow-100" role="alert">
+          <div className="min-w-0">
+            <p className="font-semibold">{t('Veriler eskimiş olabilir.')}</p>
+            <p className="mt-1 text-yellow-100/90">
+              {t('Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.')}
+            </p>
+            {(cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt) && (
+              <p className="mt-1 text-xs text-yellow-100/75">
+                {t('Son tarama: {time}', {
+                  time: new Date(
+                    cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt ?? Date.now()
+                  ).toLocaleString(getIntlLocale())
+                })}
+              </p>
+            )}
+          </div>
+          <button className="button-secondary shrink-0" disabled={busy} onClick={() => void handleScan()}>
             {t('Yeniden Tara')}
           </button>
         </div>

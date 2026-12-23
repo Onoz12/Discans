@@ -5,6 +5,7 @@ import type {
   NativeContextMenuLabels,
   RemoveCategoryItemAction
 } from './native-context-menu'
+import type { DiskStorageFolderState } from './disk-storage-folder-state'
 
 export type StorageCategory =
   | 'game'
@@ -102,6 +103,8 @@ export type DiskStorageScanSummary = Omit<DiskStorageResult, 'children'> & {
   fileSummaries: StorageCategoryFileSummaries
   modFolders: StorageFolderSummary[]
   largeFiles: LargeFileItem[]
+  scannedAt: number
+  folderState: DiskStorageFolderState
 }
 
 export type DiskStorageNodeRecord = Omit<DiskStorageNode, 'children'> & {
@@ -604,6 +607,7 @@ export interface DiskStorageAnalyzerApi {
     recordId?: string
   }>
   scan(path: string, options?: DiskStorageScanOptions): Promise<DiskStorageScanSummary>
+  probeFolderState(folderPath: string): Promise<DiskStorageFolderState>
   findDuplicates(scanId: string): Promise<DuplicateScanResult>
   getResultChunk(scanId: string, offset: number, limit: number): Promise<DiskStorageNodeRecord[]>
   releaseResult(scanId: string): Promise<void>

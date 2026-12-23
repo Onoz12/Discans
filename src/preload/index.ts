@@ -13,8 +13,9 @@ import type { AutoUpdaterApi, UpdateStatus } from '../shared/auto-updater'
 import type { NativeContextMenuApi } from '../shared/native-context-menu'
 
 const quickCleanerApi: QuickCleanerApi = {
-  scanTemp: () => ipcRenderer.invoke('quick-cleaner:scan-temp'),
+  scanTemp: (rootPath) => ipcRenderer.invoke('quick-cleaner:scan-temp', rootPath),
   cleanTemp: (scanId) => ipcRenderer.invoke('quick-cleaner:clean-temp', scanId),
+  discardTempScan: () => ipcRenderer.invoke('quick-cleaner:discard-temp-scan'),
   undoTempCleanup: (undoId) => ipcRenderer.invoke('quick-cleaner:undo-temp-cleanup', undoId),
   emptyRecycleBin: () => ipcRenderer.invoke('quick-cleaner:empty-recycle-bin')
 }
@@ -34,6 +35,8 @@ const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   removeCategoryItem: (target, action, labels) =>
     ipcRenderer.invoke('disk-storage-analyzer:remove-category-item', target, action, labels),
   scan: (folderPath) => ipcRenderer.invoke('disk-storage-analyzer:scan', folderPath),
+  probeFolderState: (folderPath) =>
+    ipcRenderer.invoke('disk-storage-analyzer:probe-folder-state', folderPath),
   findDuplicates: (scanId) =>
     ipcRenderer.invoke('disk-storage-analyzer:find-duplicates', scanId),
   getResultChunk: (scanId, offset, limit): Promise<DiskStorageNodeRecord[]> =>

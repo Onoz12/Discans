@@ -6,6 +6,10 @@ import type {
   StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { TempCleanResult } from '../../shared/quick-cleaner'
+import {
+  hasDiskStorageFolderStateChanged,
+  type DiskStorageFolderState
+} from '../../shared/disk-storage-folder-state'
 import type { UpdateStatus } from '../../shared/auto-updater'
 import type { NativeContextMenuAction } from '../../shared/native-context-menu'
 import { DEFAULT_APP_SETTINGS, type AppSettings } from '../../shared/app-settings'
@@ -47,6 +51,10 @@ function getDiskCacheKey(diskPath: string): string {
   return `discans:last-disk-scan:${diskPath.toLocaleLowerCase('en-US')}`
 }
 
+function normalizeFolderPath(value: string): string {
+  return value.replace(/[\\/]+$/, '').toLocaleLowerCase('en-US')
+}
+
 function formatBytes(bytes: number, unit: AppSettings['displaySizeUnit'] = 'auto'): string {
   if (unit === 'mb') return `${(bytes / 1024 ** 2).toFixed(1)} MB`
   if (unit === 'gb') return `${(bytes / 1024 ** 3).toFixed(2)} GB`
@@ -78,6 +86,7 @@ export default function App() {
   const [page, setPage] = useState<AppPage>('dashboard')
   const [locations, setLocations] = useState<DiskStorageLocation[]>([])
   const [selectedDisk, setSelectedDisk] = useState('')
+  const [folderResetKey, setFolderResetKey] = useState(0)
   const [scanTrigger, setScanTrigger] = useState(0)
   const [scanBusy, setScanBusy] = useState(false)
   const [preparingResults, setPreparingResults] = useState(false)
@@ -101,6 +110,11 @@ export default function App() {
     action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
   } | null>(null)
   const contextActionSequence = useRef(0)
+  const selectedDiskRef = useRef(selectedDisk)
+
+  useEffect(() => {
+    selectedDiskRef.current = selectedDisk
+  }, [selectedDisk])
 
   useEffect(() => {
     const updater = window.autoUpdater
@@ -247,6 +261,33 @@ export default function App() {
     setDashboardResult(null)
     async function loadCachedScan() {
       const cacheKey = getDiskCacheKey(selectedDisk)
+      const applySnapshot = async (snapshot: CachedDiskSnapshot, migrate: boolean) => {
+        let stale = snapshot.isStale === true || !snapshot.folderState
+        if (
+          !stale &&
+          snapshot.folderState &&
+          typeof window.diskStorageAnalyzer?.probeFolderState === 'function'
+        ) {
+          try {
+            const current = await window.diskStorageAnalyzer.probeFolderState(snapshot.result.rootPath)
+            if (!active) return
+            stale = hasDiskStorageFolderStateChanged(snapshot.folderState, current)
+          } catch {
+            stale = true
+          }
+        }
+        if (!active) return
+        const nextSnapshot: CachedDiskSnapshot = stale ? { ...snapshot, isStale: true } : snapshot
+        setCachedSnapshot(nextSnapshot)
+        setDashboardResult(nextSnapshot.result)
+        if (migrate || (stale && snapshot.isStale !== true)) {
+          void saveDiskStorageSnapshot(cacheKey, nextSnapshot).catch((error: unknown) => {
+            if (migrate) console.warn('Eski disk tarama önbelleği taşınamadı.', error)
+            else console.warn('Disk tarama önbelleği kaydedilemedi.', error)
+          })
+        }
+      }
+
       try {
         const snapshot = await loadDiskStorageSnapshot(cacheKey)
         if (!active) return
@@ -254,8 +295,7 @@ export default function App() {
           snapshot?.result.rootPath === selectedDisk &&
           snapshot.result.inventoryClassificationVersion === 2
         ) {
-          setCachedSnapshot(snapshot)
-          setDashboardResult(snapshot.result)
+          await applySnapshot(snapshot, false)
           return
         }
       } catch {
@@ -271,12 +311,7 @@ export default function App() {
           snapshot.result.inventoryClassificationVersion !== 2 ||
           !active
         ) return
-        setCachedSnapshot(null)
-        setCachedSnapshot(snapshot)
-        setDashboardResult(snapshot.result)
-        void saveDiskStorageSnapshot(cacheKey, snapshot).catch((error: unknown) => {
-          console.warn('Eski disk tarama önbelleği taşınamadı.', error)
-        })
+        await applySnapshot(snapshot, true)
       } catch {
         if (active) {
           setCachedSnapshot(null)
@@ -304,11 +339,56 @@ export default function App() {
       ? Math.min(100, (usedBytes / selectedLocation.totalBytes) * 100)
       : 0
 
+  useEffect(() => {
+    async function checkForFolderChanges() {
+      if (!selectedDisk || scanBusy || !cachedSnapshot) return
+      if (cachedSnapshot.result.rootPath !== selectedDisk) return
+      if (typeof window.diskStorageAnalyzer?.probeFolderState !== 'function') return
+      if (!cachedSnapshot.folderState) return
+      try {
+        const current = await window.diskStorageAnalyzer.probeFolderState(
+          cachedSnapshot.result.rootPath
+        )
+        if (selectedDiskRef.current !== selectedDisk) return
+        if (
+          cachedSnapshot.isStale !== true &&
+          hasDiskStorageFolderStateChanged(cachedSnapshot.folderState, current)
+        ) {
+          const nextSnapshot: CachedDiskSnapshot = { ...cachedSnapshot, isStale: true }
+          setCachedSnapshot(nextSnapshot)
+          void saveDiskStorageSnapshot(
+            getDiskCacheKey(cachedSnapshot.result.rootPath),
+            nextSnapshot
+          ).catch((error: unknown) => {
+            console.warn('Disk tarama önbelleği kaydedilemedi.', error)
+          })
+        }
+      } catch {
+        // Ignore transient folder probes; the next focus or startup check retries.
+      }
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') void checkForFolderChanges()
+    }
+    window.addEventListener('focus', checkForFolderChanges)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.removeEventListener('focus', checkForFolderChanges)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [cachedSnapshot, scanBusy, selectedDisk])
+
+  const selectedFolderScanned = Boolean(
+    dashboardResult &&
+    normalizeFolderPath(dashboardResult.rootPath) === normalizeFolderPath(selectedDisk)
+  )
+
   const handleScanResult = useCallback((
     result: DiskStorageResult | null,
     fileSummaries?: StorageCategoryFileSummaries,
     modFolders?: DiskStorageScanSummary['modFolders'],
-    isStale = false
+    isStale = false,
+    scanMeta?: { scannedAt: number; folderState: DiskStorageFolderState }
   ) => {
     setDashboardResult(result)
     if (!result) {
@@ -337,6 +417,8 @@ export default function App() {
         fileSummaries,
         modFolders,
         cachedAt: Date.now(),
+        scannedAt: scanMeta?.scannedAt ?? Date.now(),
+        folderState: scanMeta?.folderState,
         isStale: false
       }
       setCachedSnapshot(snapshot)
@@ -354,28 +436,55 @@ export default function App() {
     []
   )
 
+  function handleSelectedDiskChange(nextDisk: string) {
+    selectedDiskRef.current = nextDisk
+    setSelectedDisk(nextDisk)
+    setFolderResetKey((current) => current + 1)
+    setDashboardResult(null)
+    setCachedSnapshot(null)
+    setScanTrigger(0)
+    setError('')
+    setMessage('')
+    setTempUndoId(null)
+    void window.quickCleaner?.discardTempScan?.()?.catch(() => {})
+  }
+
   async function handleChooseScanFolder() {
     setError('')
     try {
       const folder = await window.diskStorageAnalyzer?.chooseFolder()
       if (!folder) return
-      setSelectedDisk(folder)
-      setDashboardResult(null)
-      setCachedSnapshot(null)
-      setScanTrigger(0)
+      handleSelectedDiskChange(folder)
     } catch (cause) {
       setError(getErrorMessage(cause))
     }
   }
 
   async function handleTempCleanup() {
+    const targetFolder = selectedDisk
+    if (!targetFolder) return
+    if (!selectedFolderScanned) {
+      setError('')
+      setMessage(t('Önce seçili klasörü tarayın.'))
+      return
+    }
     const activityId = 'temporary-cleanup'
     startActivity(activityId, t('Geçici dosyalar temizleniyor…'))
     setQuickActionBusy(true)
     setError('')
     setMessage('')
     try {
-      const scan = await window.quickCleaner.scanTemp()
+      const scan = await window.quickCleaner.scanTemp(targetFolder)
+      if (selectedDiskRef.current !== targetFolder) {
+        void window.quickCleaner.discardTempScan?.()?.catch(() => {})
+        setMessage(t('Klasör değişti; temizlik iptal edildi.'))
+        return
+      }
+      if (scan.fileCount === 0) {
+        void window.quickCleaner.discardTempScan?.()?.catch(() => {})
+        setMessage(t('Bu klasörde temizlenecek geçici dosya bulunamadı.'))
+        return
+      }
       const result: TempCleanResult = await window.quickCleaner.cleanTemp(scan.scanId)
       if (result.undoId) announceQuarantineChanged()
       setTempUndoId(result.undoId ?? null)
@@ -570,13 +679,7 @@ export default function App() {
               className="disk-select"
               value={selectedDisk}
               disabled={!desktopAvailable || scanBusy || locations.length === 0}
-              onChange={(event) => {
-                setSelectedDisk(event.target.value)
-                setDashboardResult(null)
-                setCachedSnapshot(null)
-                setScanTrigger(0)
-                setError('')
-              }}
+              onChange={(event) => handleSelectedDiskChange(event.target.value)}
             >
               {locations.length === 0 ? (
                 <option value="">
@@ -646,7 +749,7 @@ export default function App() {
             />
           </div>
 
-          <div className="header-actions">
+          <div className={`header-actions${selectedLocation?.totalBytes ? ' has-storage' : ''}`}>
             {selectedLocation?.totalBytes ? (
               <div className="header-storage">
                 <div className="flex items-center justify-between gap-3 text-xs">
@@ -665,7 +768,12 @@ export default function App() {
             ) : null}
             <button
               className="button-secondary quick-action"
-              disabled={!desktopAvailable || quickActionBusy}
+              disabled={
+                !desktopAvailable || quickActionBusy || scanBusy || !selectedFolderScanned
+              }
+              title={
+                selectedFolderScanned ? undefined : t('Önce seçili klasörü tarayın.')
+              }
               onClick={() => void handleTempCleanup()}
             >
               {quickActionBusy ? t('İşleniyor…') : t('Geçici Dosyaları Temizle')}
@@ -757,6 +865,7 @@ export default function App() {
         {page === 'dashboard' ? (
           <ModuleErrorBoundary key="dashboard"           moduleName={t('Ana Sayfa')}>
             <DiskStorageAnalyzerView
+              key={`${selectedDisk}:${folderResetKey}`}
               selectedPath={selectedDisk}
               scanTrigger={scanTrigger}
               cachedSnapshot={cachedSnapshot}

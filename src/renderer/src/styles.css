@@ -180,15 +180,23 @@ body {
 }
 
 .header-actions {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.7rem;
 }
 
-.header-storage {
+.header-actions.has-storage {
   width: 100%;
+}
+
+.header-storage {
+  flex: 1 1 16rem;
+  width: auto;
   min-width: 0;
   margin-right: 0;
 }
@@ -210,6 +218,7 @@ body {
 }
 
 .quick-action {
+  flex: 0 0 auto;
   padding: 0 0.85rem;
   font-size: 0.75rem;
   white-space: nowrap;
@@ -940,12 +949,8 @@ section > .overflow-hidden.rounded-2xl {
     align-items: flex-start;
   }
 
-  .header-actions {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
   .header-storage {
-    width: 100%;
+    flex-basis: 12rem;
   }
 
   .leftover-columns,

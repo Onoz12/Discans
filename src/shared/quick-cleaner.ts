@@ -6,6 +6,7 @@ export interface TempFilePreview {
 
 export interface TempScanResult {
   scanId: string
+  rootPath: string
   fileCount: number
   totalBytes: number
   skippedCount: number
@@ -22,8 +23,9 @@ export interface TempCleanResult {
 }
 
 export interface QuickCleanerApi {
-  scanTemp(): Promise<TempScanResult>
+  scanTemp(rootPath: string): Promise<TempScanResult>
   cleanTemp(scanId: string): Promise<TempCleanResult>
+  discardTempScan(): Promise<void>
   undoTempCleanup(undoId: string): Promise<TempCleanResult>
   emptyRecycleBin(): Promise<'completed' | 'cancelled'>
 }

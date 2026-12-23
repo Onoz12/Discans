@@ -3076,6 +3076,57 @@ Object.assign(ru, {
   'Tamam': 'Готово'
 })
 
+Object.assign(en, {
+  'Önce seçili klasörü tarayın.': 'Scan the selected folder first.',
+  'Bu klasörde temizlenecek geçici dosya bulunamadı.':
+    'No temporary files to clean were found in this folder.',
+  'Klasör değişti; temizlik iptal edildi.': 'The folder changed; cleanup was cancelled.',
+  'Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.':
+    'Changes may have occurred in this folder since the last scan. Results may be out of date; scanning again is recommended.',
+  'Son tarama: {time}': 'Last scan: {time}'
+})
+
+Object.assign(de, {
+  'Önce seçili klasörü tarayın.': 'Scannen Sie zuerst den ausgewählten Ordner.',
+  'Bu klasörde temizlenecek geçici dosya bulunamadı.':
+    'In diesem Ordner wurden keine zu bereinigenden temporären Dateien gefunden.',
+  'Klasör değişti; temizlik iptal edildi.':
+    'Der Ordner wurde geändert; die Bereinigung wurde abgebrochen.',
+  'Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.':
+    'Im Ordner sind seit dem letzten Scan möglicherweise Änderungen aufgetreten. Die Ergebnisse sind möglicherweise veraltet; ein erneuter Scan wird empfohlen.',
+  'Son tarama: {time}': 'Letzter Scan: {time}'
+})
+
+Object.assign(es, {
+  'Önce seçili klasörü tarayın.': 'Analiza primero la carpeta seleccionada.',
+  'Bu klasörde temizlenecek geçici dosya bulunamadı.':
+    'No se encontraron archivos temporales que limpiar en esta carpeta.',
+  'Klasör değişti; temizlik iptal edildi.': 'La carpeta cambió; se canceló la limpieza.',
+  'Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.':
+    'Puede que haya cambios en esta carpeta desde el último análisis. Los resultados pueden estar desactualizados; se recomienda analizar de nuevo.',
+  'Son tarama: {time}': 'Último análisis: {time}'
+})
+
+Object.assign(fr, {
+  'Önce seçili klasörü tarayın.': 'Analysez d’abord le dossier sélectionné.',
+  'Bu klasörde temizlenecek geçici dosya bulunamadı.':
+    'Aucun fichier temporaire à nettoyer n’a été trouvé dans ce dossier.',
+  'Klasör değişti; temizlik iptal edildi.': 'Le dossier a changé ; le nettoyage a été annulé.',
+  'Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.':
+    'Le dossier a peut-être changé depuis la dernière analyse. Les résultats peuvent être obsolètes ; il est recommandé de relancer l’analyse.',
+  'Son tarama: {time}': 'Dernière analyse : {time}'
+})
+
+Object.assign(ru, {
+  'Önce seçili klasörü tarayın.': 'Сначала просканируйте выбранную папку.',
+  'Bu klasörde temizlenecek geçici dosya bulunamadı.':
+    'В этой папке не найдено временных файлов для очистки.',
+  'Klasör değişti; temizlik iptal edildi.': 'Папка изменилась; очистка отменена.',
+  'Son taramadan sonra klasörde değişiklikler olmuş olabilir. Sonuçlar güncel olmayabilir; yeniden tarama önerilir.':
+    'В папке могли произойти изменения с момента последнего сканирования. Результаты могут быть устаревшими; рекомендуется повторить сканирование.',
+  'Son tarama: {time}': 'Последнее сканирование: {time}'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function isLocale(value: string | null): value is Locale {

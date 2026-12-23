@@ -1,10 +1,13 @@
 import type { DiskStorageScanSummary, DiskStorageResult } from '../../shared/disk-storage-analyzer'
+import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
 
 export interface CachedDiskSnapshot {
   result: DiskStorageResult
   fileSummaries: DiskStorageScanSummary['fileSummaries']
   modFolders: DiskStorageScanSummary['modFolders']
   cachedAt: number
+  scannedAt?: number
+  folderState?: DiskStorageFolderState
   isStale?: boolean
 }
 

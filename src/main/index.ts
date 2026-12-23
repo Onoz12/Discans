@@ -41,6 +41,8 @@ import type {
 } from '../shared/native-context-menu'
 import { classifyStorageInventory, filterLargeFiles } from '../shared/disk-storage-analyzer'
 import { listDiskStorageLocations, scanDiskStorage } from './disk-storage-analyzer'
+import { probeDiskStorageFolderState } from './folder-state'
+import { isTemporaryFilePath } from './quick-cleaner'
 import { findDuplicateFiles } from './duplicate-files'
 import { classifyStorageInWorker } from './storage-classification'
 import { isProtectedPath } from './protected-paths'
@@ -265,11 +267,23 @@ function isWithinRoot(root: string, candidate: string): boolean {
   return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
 
-async function scanTemp(): Promise<TempScanResult> {
+async function scanTemp(folderPath: unknown): Promise<TempScanResult> {
+  if (typeof folderPath !== 'string' || folderPath.trim() === '') {
+    throw new Error('Geçici dosya taraması için geçerli bir klasör yolu gerekli.')
+  }
   const testRoot = getDiscansTestRoot()
-  const requestedRoot = testRoot
-    ? path.join(testRoot, 'Temp')
-    : path.resolve(os.tmpdir())
+  let requestedRoot: string
+  if (testRoot) {
+    const resolvedFolder = await assertDiscansTestPath(
+      folderPath,
+      'Geçici dosya tarama yolu',
+      testRoot,
+      true
+    )
+    requestedRoot = resolvedFolder === testRoot ? path.join(testRoot, 'Temp') : resolvedFolder
+  } else {
+    requestedRoot = path.resolve(folderPath)
+  }
   const root = await realpath(requestedRoot)
   if (testRoot) await assertDiscansTestPath(root, 'Geçici dosya tarama yolu', testRoot)
   const rootInfo = await lstat(root)
@@ -317,6 +331,9 @@ async function scanTemp(): Promise<TempScanResult> {
           skippedCount += 1
           continue
         }
+        if (!isTemporaryFilePath(path.relative(root, absolutePath))) {
+          continue
+        }
         files.push({
           absolutePath,
           size: info.size,
@@ -333,6 +350,7 @@ async function scanTemp(): Promise<TempScanResult> {
 
   return {
     scanId,
+    rootPath: root,
     fileCount: files.length,
     totalBytes: files.reduce((total, file) => total + file.size, 0),
     skippedCount,
@@ -1111,13 +1129,17 @@ app.whenReady().then(async () => {
     return clearQuarantineRecords()
   })
 
-  registerInvokeHandler('quick-cleaner:scan-temp', (event) => {
+  registerInvokeHandler('quick-cleaner:scan-temp', (event, rootPath: unknown) => {
     requireTrustedInvoke(event)
-    return trackScan(scanTemp)
+    return trackScan(() => scanTemp(rootPath))
   })
   registerInvokeHandler('quick-cleaner:clean-temp', (event, scanId: unknown) =>
     cleanTemp(scanId, requireTrustedInvoke(event))
   )
+  registerInvokeHandler('quick-cleaner:discard-temp-scan', (event) => {
+    requireTrustedInvoke(event)
+    currentSnapshot = undefined
+  })
   registerInvokeHandler('quick-cleaner:undo-temp-cleanup', (event, undoId: unknown) => {
     requireTrustedInvoke(event)
     return undoTempCleanup(undoId)
@@ -1170,8 +1192,20 @@ app.whenReady().then(async () => {
       title: 'Taranacak klasörü seçin',
       properties: ['openDirectory']
     })
-    return selection.canceled ? null : selection.filePaths[0] ?? null
+    const selectedFolder = selection.canceled ? null : selection.filePaths[0] ?? null
+    if (selectedFolder) currentSnapshot = undefined
+    return selectedFolder
   })
+  registerInvokeHandler(
+    'disk-storage-analyzer:probe-folder-state',
+    async (event, folderPath: unknown) => {
+      requireTrustedInvoke(event)
+      if (typeof folderPath !== 'string' || folderPath.trim() === '') {
+        throw new Error('Klasör durumu için geçerli bir klasör yolu gerekli.')
+      }
+      return probeDiskStorageFolderState(folderPath)
+    }
+  )
   registerInvokeHandler('disk-storage-analyzer:scan', async (event, folderPath: unknown) => {
     if (typeof folderPath !== 'string') {
       throw new Error('Tarama yolu metin biçiminde olmalıdır.')
@@ -1383,7 +1417,13 @@ app.whenReady().then(async () => {
         nodeCount: nodes.length,
         fileSummaries,
         modFolders: [],
-        largeFiles
+        largeFiles,
+        scannedAt: Date.now(),
+        folderState: await probeDiskStorageFolderState(result.rootPath, {
+          totalBytes: result.totalBytes,
+          fileCount: result.fileCount,
+          folderCount: result.folderCount
+        })
       }
       diskScanCache = { scanId, summary: scanSummary, nodes }
       latestDiskScanPaths = {

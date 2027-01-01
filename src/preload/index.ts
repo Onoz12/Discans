@@ -108,6 +108,7 @@ contextBridge.exposeInMainWorld('migrator', migratorApi)
 const appSettingsApi: AppSettingsApi = {
   get: () => ipcRenderer.invoke('app-settings:get'),
   update: (settings) => ipcRenderer.invoke('app-settings:update', settings),
+  setLocale: (locale) => ipcRenderer.invoke('app-settings:set-locale', locale),
   quarantine: {
     list: () => ipcRenderer.invoke('quarantine:list'),
     restore: (recordId) => ipcRenderer.invoke('quarantine:restore', recordId),

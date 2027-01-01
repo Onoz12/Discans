@@ -7,6 +7,7 @@ import {
   queryTestApplicationSoftwareKeys,
   queryTestInstalledApplications
 } from './test-installed-applications-provider.ts'
+import { mt } from './i18n.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -204,7 +205,7 @@ export async function queryInstalledRegistryApplications(): Promise<{
 }> {
   if (getDiscansTestRoot()) return queryTestInstalledApplications()
   if (process.platform !== 'win32') {
-    throw new Error('Yüklü uygulama listesi yalnızca Windows üzerinde kullanılabilir.')
+    throw new Error(mt('Yüklü uygulama listesi yalnızca Windows üzerinde kullanılabilir.'))
   }
 
   let stdout: string
@@ -221,15 +222,15 @@ export async function queryInstalledRegistryApplications(): Promise<{
         ? error.stderr.trim()
         : error instanceof Error
           ? error.message
-          : 'Bilinmeyen bir hata oluştu.'
-    throw new Error(`Kayıt defteri okunamadı: ${detail}`)
+          : mt('Bilinmeyen bir hata oluştu.')
+    throw new Error(mt('Kayıt defteri okunamadı: {detail}', { detail }))
   }
 
   let parsed: RegistryQueryResult
   try {
     parsed = JSON.parse(stdout.trim()) as RegistryQueryResult
   } catch {
-    throw new Error('Kayıt defteri tarama sonucu çözümlenemedi.')
+    throw new Error(mt('Kayıt defteri tarama sonucu çözümlenemedi.'))
   }
 
   const records = parsed.records
@@ -251,7 +252,7 @@ export async function queryApplicationSoftwareKeys(): Promise<{
 }> {
   if (getDiscansTestRoot()) return queryTestApplicationSoftwareKeys()
   if (process.platform !== 'win32') {
-    throw new Error('Kayıt defteri kalıntı taraması yalnızca Windows üzerinde kullanılabilir.')
+    throw new Error(mt('Kayıt defteri kalıntı taraması yalnızca Windows üzerinde kullanılabilir.'))
   }
 
   let stdout: string
@@ -268,15 +269,15 @@ export async function queryApplicationSoftwareKeys(): Promise<{
         ? error.stderr.trim()
         : error instanceof Error
           ? error.message
-          : 'Bilinmeyen bir hata oluştu.'
-    throw new Error(`Uygulama kayıt izleri taranamadı: ${detail}`)
+          : mt('Bilinmeyen bir hata oluştu.')
+    throw new Error(mt('Uygulama kayıt izleri taranamadı: {detail}', { detail }))
   }
 
   let parsed: SoftwareKeysQueryResult
   try {
     parsed = JSON.parse(stdout.trim()) as SoftwareKeysQueryResult
   } catch {
-    throw new Error('Kayıt defteri kalıntı tarama sonucu çözümlenemedi.')
+    throw new Error(mt('Kayıt defteri kalıntı tarama sonucu çözümlenemedi.'))
   }
 
   const paths = parsed.paths

@@ -25,6 +25,7 @@ import {
   type ElevatedRestoreRegistryPlan
 } from './elevated-quarantine.ts'
 import { isProtectedPath } from './protected-paths.ts'
+import { mt } from './i18n.ts'
 
 const execFileAsync = promisify(execFile)
 const EMPTY_RECYCLE_BIN_MARKER = 'DISCANS_RECYCLE_BIN_EMPTY'
@@ -102,7 +103,7 @@ function getRecordDirectory(record: QuarantineRecord): string {
 }
 
 function getRecordDirectoryById(recordId: string): string {
-  if (!/^[\da-f-]{36}$/i.test(recordId)) throw new Error('Karantina kaydı kimliği geçersiz.')
+  if (!/^[\da-f-]{36}$/i.test(recordId)) throw new Error(mt('Karantina kaydı kimliği geçersiz.'))
   return path.resolve(getQuarantineRoot(), recordId)
 }
 
@@ -126,7 +127,7 @@ function getRecordEntryDirectory(
   if (isWithinDirectory(centralDirectory, entryPath)) return centralDirectory
   const driveDirectory = path.resolve(getDriveQuarantineRoot(entry.originalPath, options), record.id)
   if (isWithinDirectory(driveDirectory, entryPath)) return driveDirectory
-  throw new Error('Karantina öğesi kayıt klasörünün dışında.')
+  throw new Error(mt('Karantina öğesi kayıt klasörünün dışında.'))
 }
 
 async function pathExists(candidate: string): Promise<boolean> {
@@ -169,9 +170,9 @@ async function loadQuarantineRecords(): Promise<void> {
     const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
     if (code !== 'ENOENT') {
       throw new Error(
-        `Karantina kayıtları okunamadı: ${
-          error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
-        }`
+        mt('Karantina kayıtları okunamadı: {error}', {
+          error: error instanceof Error ? error.message : mt('Bilinmeyen dosya sistemi hatası.')
+        })
       )
     }
   }
@@ -190,11 +191,10 @@ async function writeQuarantineRecord(record: QuarantineRecord): Promise<void> {
       await rm(temporaryPath, { force: true })
     } catch (cleanupError) {
       throw new Error(
-        `Karantina kaydı yazılamadı: ${
-          error instanceof Error ? error.message : 'Bilinmeyen hata.'
-        } Geçici kayıt temizlenemedi: ${
-          cleanupError instanceof Error ? cleanupError.message : 'Bilinmeyen hata.'
-        }`
+        mt('Karantina kaydı yazılamadı: {error} Geçici kayıt temizlenemedi: {cleanupError}', {
+          error: error instanceof Error ? error.message : mt('Bilinmeyen hata.'),
+          cleanupError: cleanupError instanceof Error ? cleanupError.message : mt('Bilinmeyen hata.')
+        })
       )
     }
     throw error
@@ -227,16 +227,17 @@ async function assertDestinationHasSpace(sourcePath: string, destinationDirector
     freeBytes = Number(fileSystem.bavail) * Number(fileSystem.bsize)
   } catch (error) {
     throw new Error(
-      `Hedef konumun boş alanı kontrol edilemedi: ${
-        error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
-      }`
+      mt('Hedef konumun boş alanı kontrol edilemedi: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen dosya sistemi hatası.')
+      })
     )
   }
   if (!Number.isFinite(freeBytes) || freeBytes < requiredBytes) {
     throw new Error(
-      `Hedef konumda yeterli boş alan yok. Gerekli: ${requiredBytes} bayt, kullanılabilir: ${
-        Number.isFinite(freeBytes) ? freeBytes : 0
-      } bayt.`
+      mt('Hedef konumda yeterli boş alan yok. Gerekli: {required} bayt, kullanılabilir: {available} bayt.', {
+        required: requiredBytes,
+        available: Number.isFinite(freeBytes) ? freeBytes : 0
+      })
     )
   }
 }
@@ -248,7 +249,7 @@ async function moveWithFallback(
   options: QuarantineOptions = {}
 ): Promise<void> {
   if (await pathExists(destinationPath)) {
-    throw new Error(`Hedef konum tekrar dolmuş: ${destinationPath}`)
+    throw new Error(mt('Hedef konum tekrar dolmuş: {path}', { path: destinationPath }))
   }
   const move = options.rename ?? rename
   try {
@@ -271,7 +272,10 @@ async function moveWithFallback(
       const copiedSize = await getQuarantineEntrySize(temporaryPath)
       if (sourceSize !== copiedSize) {
         throw new Error(
-          `Kopyalama boyut doğrulaması başarısız: ${sourceSize} bayt kaynak, ${copiedSize} bayt kopya.`
+          mt('Kopyalama boyut doğrulaması başarısız: {sourceSize} bayt kaynak, {copiedSize} bayt kopya.', {
+            sourceSize,
+            copiedSize
+          })
         )
       }
       await rename(temporaryPath, destinationPath)
@@ -280,11 +284,11 @@ async function moveWithFallback(
         await rm(temporaryPath, { recursive: type === 'directory', force: true })
       } catch (cleanupError) {
         throw new Error(
-          `${
-            error instanceof Error ? error.message : 'Kopyalama başarısız.'
-          } Kısmi kopya temizlenemedi (${temporaryPath}): ${
-            cleanupError instanceof Error ? cleanupError.message : 'Bilinmeyen hata.'
-          }`
+          mt('{error} Kısmi kopya temizlenemedi ({path}): {cleanupError}', {
+            error: error instanceof Error ? error.message : mt('Kopyalama başarısız.'),
+            path: temporaryPath,
+            cleanupError: cleanupError instanceof Error ? cleanupError.message : mt('Bilinmeyen hata.')
+          })
         )
       }
       throw error
@@ -333,10 +337,10 @@ export async function permanentlyDeleteQuarantineRecord(
   recordId: unknown,
   options: QuarantineOptions = {}
 ): Promise<number> {
-  if (typeof recordId !== 'string') throw new Error('Karantina kaydı seçimi geçersiz.')
+  if (typeof recordId !== 'string') throw new Error(mt('Karantina kaydı seçimi geçersiz.'))
   await loadQuarantineRecords()
   const record = quarantineRecords.get(recordId)
-  if (!record) throw new Error('Karantina kaydı bulunamadı.')
+  if (!record) throw new Error(mt('Karantina kaydı bulunamadı.'))
   const directory = getRecordDirectory(record)
   let removedBytes = 0
   const entryDirectories = new Set<string>()
@@ -406,10 +410,10 @@ export async function quarantineItems(
 ): Promise<QuarantineRecord> {
   if (getDiscansTestRoot()) {
     if (registryBackups.length > 0) {
-      throw new Error('Test kipinde kayıt defteri yedeklemesi kullanılamaz.')
+      throw new Error(mt('Test kipinde kayıt defteri yedeklemesi kullanılamaz.'))
     }
     for (const item of items) {
-      await assertDiscansTestPath(item.path, 'Karantinaya alınacak öğe')
+      await assertDiscansTestPath(item.path, mt('Karantinaya alınacak öğe'))
     }
   }
   await loadQuarantineRecords()
@@ -418,7 +422,7 @@ export async function quarantineItems(
       !isRestorableRegistryPath(backup.registryPath) ||
       !items.some((item) => item.path === backup.backupPath && item.type === 'file')
     ) {
-      throw new Error('Kayıt defteri yedekleme kaydı geçersiz.')
+      throw new Error(mt('Kayıt defteri yedekleme kaydı geçersiz.'))
     }
   }
   const record: QuarantineRecord = {
@@ -432,9 +436,9 @@ export async function quarantineItems(
   try {
     for (const item of items) {
       const info = await lstat(item.path)
-      if (info.isSymbolicLink()) throw new Error(`Sembolik bağlantı karantinaya alınamaz: ${item.path}`)
+      if (info.isSymbolicLink()) throw new Error(mt('Sembolik bağlantı karantinaya alınamaz: {path}', { path: item.path }))
       if (item.type === 'directory' ? !info.isDirectory() : !info.isFile()) {
-        throw new Error(`Öğe türü değişti: ${item.path}`)
+        throw new Error(mt('Öğe türü değişti: {path}', { path: item.path }))
       }
       const directory = await prepareQuarantineDirectory(item.path, record.id, options)
       entryDirectories.add(directory)
@@ -471,7 +475,7 @@ export async function quarantineItems(
         info.isSymbolicLink() ||
         (item.type === 'directory' ? !info.isDirectory() : !info.isFile())
       ) {
-        throw new Error(`Öğe türü değişti: ${item.path}`)
+        throw new Error(mt('Öğe türü değişti: {path}', { path: item.path }))
       }
       await moveWithFallback(item.path, entry.quarantinePath, entry.type, options)
       entry.moved = true
@@ -506,7 +510,7 @@ export async function quarantineItems(
           } catch {
             // Fall through and keep both copies when the comparison fails.
           }
-          rollbackFailures.push(`Orijinal ve karantina kopyası birlikte bulundu: ${entry.originalPath}`)
+          rollbackFailures.push(mt('Orijinal ve karantina kopyası birlikte bulundu: {path}', { path: entry.originalPath }))
           continue
         }
         await mkdir(path.dirname(entry.originalPath), { recursive: true })
@@ -515,7 +519,7 @@ export async function quarantineItems(
         await writeQuarantineRecord(record)
       } catch (rollbackError) {
         rollbackFailures.push(
-          rollbackError instanceof Error ? rollbackError.message : 'Bilinmeyen geri alma hatası.'
+          rollbackError instanceof Error ? rollbackError.message : mt('Bilinmeyen geri alma hatası.')
         )
       }
     }
@@ -535,16 +539,17 @@ export async function quarantineItems(
         await writeQuarantineRecord(record)
       } catch (manifestError) {
         rollbackFailures.push(
-          `Yarım kalan işlem kaydedilemedi: ${
-            manifestError instanceof Error ? manifestError.message : 'Bilinmeyen hata.'
-          }`
+          mt('Yarım kalan işlem kaydedilemedi: {error}', {
+            error: manifestError instanceof Error ? manifestError.message : mt('Bilinmeyen hata.')
+          })
         )
       }
       quarantineRecords.set(record.id, record)
       throw new Error(
-        `${
-          error instanceof Error ? error.message : 'Karantina işlemi başarısız.'
-        } Yarım kalan öğeler kurtarma için korundu: ${rollbackFailures.join(' ')}`
+        mt('{error} Yarım kalan öğeler kurtarma için korundu: {details}', {
+          error: error instanceof Error ? error.message : mt('Karantina işlemi başarısız.'),
+          details: rollbackFailures.join(' ')
+        })
       )
     }
     throw error
@@ -559,13 +564,13 @@ export async function quarantineLeftoversElevated(
   failures: Array<{ path: string; message: string }>
 }> {
   if (process.platform !== 'win32') {
-    throw new Error('Yönetici izniyle temizlik yalnızca Windows üzerinde kullanılabilir.')
+    throw new Error(mt('Yönetici izniyle temizlik yalnızca Windows üzerinde kullanılabilir.'))
   }
   const invalidRegistryPath = registryPaths.find(
     (registryPath) => !isRestorableRegistryPath(registryPath)
   )
   if (invalidRegistryPath) {
-    throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
+    throw new Error(mt('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.'))
   }
   await loadQuarantineRecords()
   const recordId = randomUUID()
@@ -592,7 +597,7 @@ export async function quarantineLeftoversElevated(
     failures.push({
       path: [...items.map((item) => item.path), ...registryPaths].join(', '),
       message: describeFileOperationError(
-        error instanceof Error ? error.message : 'Yönetici izniyle temizlik başlatılamadı.'
+        error instanceof Error ? error.message : mt('Yönetici izniyle temizlik başlatılamadı.')
       )
     })
     return { record: null, failures }
@@ -613,7 +618,7 @@ export async function quarantineLeftoversElevated(
     } else {
       failures.push({
         path: plan.source,
-        message: describeFileOperationError(entry.error ?? 'Öğe karantinaya taşınamadı.')
+        message: describeFileOperationError(entry.error ?? mt('Öğe karantinaya taşınamadı.'))
       })
     }
   }
@@ -632,7 +637,7 @@ export async function quarantineLeftoversElevated(
     } else {
       failures.push({
         path: plan.registryPath,
-        message: describeFileOperationError(entry.error ?? 'Kayıt defteri girdisi silinemedi.')
+        message: describeFileOperationError(entry.error ?? mt('Kayıt defteri girdisi silinemedi.'))
       })
     }
   }
@@ -653,9 +658,9 @@ export async function quarantineLeftoversElevated(
   } catch (error) {
     failures.push({
       path: recordDirectory,
-      message: `Karantina kaydı yazılamadı; taşınan öğeler korundu: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata.'
-      }`
+      message: mt('Karantina kaydı yazılamadı; taşınan öğeler korundu: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+      })
     })
     return { record: null, failures }
   }
@@ -687,20 +692,20 @@ function isProtectedRestoreTarget(resolvedPath: string): boolean {
 // not trusted: restore only goes where a delete would also have been allowed.
 async function assertRestoreTargetAllowed(originalPath: unknown): Promise<void> {
   if (typeof originalPath !== 'string' || originalPath.length === 0 || originalPath.includes('\0')) {
-    throw new Error('Geri yükleme yolu geçersiz.')
+    throw new Error(mt('Geri yükleme yolu geçersiz.'))
   }
   if (!path.isAbsolute(originalPath)) {
-    throw new Error('Geri yükleme yolu mutlak bir yol değil.')
+    throw new Error(mt('Geri yükleme yolu mutlak bir yol değil.'))
   }
   if (originalPath.split(/[\\/]+/).includes('..')) {
-    throw new Error('Geri yükleme yolu üst klasör (..) bölümü içeriyor.')
+    throw new Error(mt('Geri yükleme yolu üst klasör (..) bölümü içeriyor.'))
   }
   if (process.platform === 'win32') {
     if (!/^[A-Za-z]:[\\/]/.test(originalPath)) {
-      throw new Error('Geri yükleme yolu yerel bir sürücü yolu olmalı.')
+      throw new Error(mt('Geri yükleme yolu yerel bir sürücü yolu olmalı.'))
     }
     if (isProtectedRestoreTarget(path.win32.normalize(originalPath))) {
-      throw new Error(`Korunan bir konuma geri yükleme reddedildi: ${originalPath}`)
+      throw new Error(mt('Korunan bir konuma geri yükleme reddedildi: {path}', { path: originalPath }))
     }
   }
 
@@ -721,7 +726,9 @@ async function assertRestoreTargetAllowed(originalPath: unknown): Promise<void> 
     }
     if (isLink) {
       throw new Error(
-        `Geri yükleme hedefinin üst klasörü bir bağlantı (symlink/junction) içeriyor: ${ancestor}`
+        mt('Geri yükleme hedefinin üst klasörü bir bağlantı (symlink/junction) içeriyor: {path}', {
+          path: ancestor
+        })
       )
     }
   }
@@ -740,7 +747,7 @@ async function restoreElevatedQuarantineRecord(
     const backup = backupByPath.get(entry.originalPath)
     if (backup) {
       if (!isRestorableRegistryPath(backup.registryPath)) {
-        failures.push({ path: backup.registryPath, message: 'Kayıt defteri yedeği doğrulanamadı.' })
+        failures.push({ path: backup.registryPath, message: mt('Kayıt defteri yedeği doğrulanamadı.') })
         continue
       }
       registryPlans.push({
@@ -756,7 +763,7 @@ async function restoreElevatedQuarantineRecord(
     } catch (error) {
       failures.push({
         path: entry.originalPath,
-        message: error instanceof Error ? error.message : 'Geri yükleme yolu doğrulanamadı.'
+        message: error instanceof Error ? error.message : mt('Geri yükleme yolu doğrulanamadı.')
       })
       continue
     }
@@ -780,7 +787,7 @@ async function restoreElevatedQuarantineRecord(
         else {
           failures.push({
             path: plan.originalPath,
-            message: describeFileOperationError(entry.error ?? 'Öğe geri yüklenemedi.')
+            message: describeFileOperationError(entry.error ?? mt('Öğe geri yüklenemedi.'))
           })
         }
       }
@@ -793,13 +800,13 @@ async function restoreElevatedQuarantineRecord(
         } else {
           failures.push({
             path: plan.registryPath,
-            message: describeFileOperationError(entry.error ?? 'Kayıt defteri girdisi geri yüklenemedi.')
+            message: describeFileOperationError(entry.error ?? mt('Kayıt defteri girdisi geri yüklenemedi.'))
           })
         }
       }
     } catch (error) {
       const message = describeFileOperationError(
-        error instanceof Error ? error.message : 'Geri yükleme başlatılamadı.'
+        error instanceof Error ? error.message : mt('Geri yükleme başlatılamadı.')
       )
       for (const plan of itemPlans) failures.push({ path: plan.originalPath, message })
       for (const plan of registryPlans) failures.push({ path: plan.registryPath, message })
@@ -829,17 +836,17 @@ export async function restoreQuarantineRecord(
   recordId: unknown,
   options: QuarantineOptions = {}
 ): Promise<{ restoredCount: number; failures: Array<{ path: string; message: string }> }> {
-  if (typeof recordId !== 'string') throw new Error('Geri alma kaydı geçersiz.')
+  if (typeof recordId !== 'string') throw new Error(mt('Geri alma kaydı geçersiz.'))
   await loadQuarantineRecords()
   const record = quarantineRecords.get(recordId)
-  if (!record) throw new Error('Geri alma kaydı bulunamadı veya süresi dolmuş.')
+  if (!record) throw new Error(mt('Geri alma kaydı bulunamadı veya süresi dolmuş.'))
   if (getDiscansTestRoot()) {
     for (const entry of record.entries) {
-      await assertDiscansTestPath(entry.originalPath, 'Geri yüklenecek öğe')
-      await assertDiscansTestPath(entry.quarantinePath, 'Karantina öğesi')
+      await assertDiscansTestPath(entry.originalPath, mt('Geri yüklenecek öğe'))
+      await assertDiscansTestPath(entry.quarantinePath, mt('Karantina öğesi'))
     }
     if ((record.registryBackups ?? []).length > 0) {
-      throw new Error('Test kipinde kayıt defteri yedeği geri yüklenemez.')
+      throw new Error(mt('Test kipinde kayıt defteri yedeği geri yüklenemez.'))
     }
   }
   if (process.platform === 'win32' && record.elevated && !(await isProcessElevated())) {
@@ -856,7 +863,7 @@ export async function restoreQuarantineRecord(
     )
     if (!isRestorableRegistryPath(backup.registryPath) || !backupEntry) {
       failedRegistryBackups.add(backup.backupPath)
-      failures.push({ path: backup.registryPath, message: 'Kayıt defteri yedeği doğrulanamadı.' })
+      failures.push({ path: backup.registryPath, message: mt('Kayıt defteri yedeği doğrulanamadı.') })
       continue
     }
     try {
@@ -864,7 +871,7 @@ export async function restoreQuarantineRecord(
       let registryBackupPath = backupEntry.quarantinePath
       if (!(await pathExists(registryBackupPath))) {
         if (record.status !== 'pending' || !(await pathExists(backupEntry.originalPath))) {
-          throw new Error('Kayıt defteri yedeği karantinada bulunamadı.')
+          throw new Error(mt('Kayıt defteri yedeği karantinada bulunamadı.'))
         }
         registryBackupPath = backupEntry.originalPath
       }
@@ -892,7 +899,7 @@ export async function restoreQuarantineRecord(
         failedRegistryBackups.add(backup.backupPath)
         failures.push({
           path: backup.registryPath,
-          message: 'Kayıt girdisi zaten mevcut; üzerine yazılmadı ve yedek karantinada korundu.'
+          message: mt('Kayıt girdisi zaten mevcut; üzerine yazılmadı ve yedek karantinada korundu.')
         })
         continue
       }
@@ -905,7 +912,7 @@ export async function restoreQuarantineRecord(
       failedRegistryBackups.add(backup.backupPath)
       failures.push({
         path: backup.registryPath,
-        message: error instanceof Error ? error.message : 'Kayıt defteri geri yüklenemedi.'
+        message: error instanceof Error ? error.message : mt('Kayıt defteri geri yüklenemedi.')
       })
     }
   }
@@ -936,11 +943,11 @@ export async function restoreQuarantineRecord(
       }
       const quarantineInfo = await lstat(entry.quarantinePath)
       if (entry.type === 'directory' ? !quarantineInfo.isDirectory() : !quarantineInfo.isFile()) {
-        throw new Error('Karantinadaki öğe beklenen türde değil.')
+        throw new Error(mt('Karantinadaki öğe beklenen türde değil.'))
       }
       try {
         await lstat(entry.originalPath)
-        throw new Error(`Orijinal konum tekrar dolmuş: ${entry.originalPath}`)
+        throw new Error(mt('Orijinal konum tekrar dolmuş: {path}', { path: entry.originalPath }))
       } catch (error) {
         if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
       }
@@ -950,7 +957,7 @@ export async function restoreQuarantineRecord(
     } catch (error) {
       failures.push({
         path: entry.originalPath,
-        message: error instanceof Error ? error.message : 'Geri alma sırasında bilinmeyen hata.'
+        message: error instanceof Error ? error.message : mt('Geri alma sırasında bilinmeyen hata.')
       })
     }
   }
@@ -1035,8 +1042,8 @@ export async function estimateRecycleBinBytes(): Promise<number> {
         ? error.stderr.trim()
         : error instanceof Error
           ? error.message
-          : 'Bilinmeyen hata'
-    throw new Error(`Çöp Kutusu boyutu hesaplanamadı: ${detail}`)
+          : mt('Bilinmeyen hata.')
+    throw new Error(mt('Çöp Kutusu boyutu hesaplanamadı: {detail}', { detail }))
   }
 }
 
@@ -1073,7 +1080,7 @@ export async function clearRecycleBin(): Promise<void> {
         ? error.stderr.trim()
         : error instanceof Error
           ? error.message
-          : 'Bilinmeyen bir hata oluştu.'
-    throw new Error(`Çöp Kutusu boşaltılamadı: ${detail}`)
+          : mt('Bilinmeyen bir hata oluştu.')
+    throw new Error(mt('Çöp Kutusu boşaltılamadı: {detail}', { detail }))
   }
 }

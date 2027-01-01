@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { mt } from './i18n.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -111,19 +112,53 @@ export function registryPathNeedsElevation(registryPath: string): boolean {
 
 export function describeFileOperationError(message: string): string {
   const trimmed = message.trim()
-  if (!trimmed) return 'Bilinmeyen bir hata oluştu.'
+  if (!trimmed) return mt('Bilinmeyen bir hata oluştu.')
+  if (trimmed.startsWith('DISCANS_ERR_DEST_OCCUPIED:')) {
+    return mt('Hedef konum zaten dolu: {path}', {
+      path: trimmed.slice('DISCANS_ERR_DEST_OCCUPIED:'.length).trim()
+    })
+  }
+  if (trimmed.startsWith('DISCANS_ERR_ORIG_OCCUPIED:')) {
+    return mt('Orijinal konum tekrar dolu: {path}', {
+      path: trimmed.slice('DISCANS_ERR_ORIG_OCCUPIED:'.length).trim()
+    })
+  }
+  switch (trimmed) {
+    case 'DISCANS_ERR_SYMLINK':
+      return mt('Bağlantılı öğe güvenlik nedeniyle taşınmadı.')
+    case 'DISCANS_ERR_TYPE_CHANGED':
+      return mt('Öğe türü değişti.')
+    case 'DISCANS_ERR_COPY_SIZE':
+      return mt('Kopyalama boyut doğrulaması başarısız.')
+    case 'DISCANS_ERR_ITEM_NOT_FOUND':
+      return mt('Öğe artık bulunamadı.')
+    case 'DISCANS_ERR_REG_BACKUP_FAILED':
+      return mt('Kayıt defteri yedeği oluşturulamadı.')
+    case 'DISCANS_ERR_REG_BACKUP_MISSING':
+      return mt('Kayıt defteri yedeği bulunamadı.')
+    case 'DISCANS_ERR_REG_DELETE_FAILED':
+      return mt('Kayıt defteri girdisi silinemedi.')
+    case 'DISCANS_ERR_QUARANTINE_MISSING':
+      return mt('Karantinadaki öğe bulunamadı.')
+    case 'DISCANS_ERR_REG_EXISTS':
+      return mt('Kayıt girdisi zaten mevcut; yedek karantinada korundu.')
+    case 'DISCANS_ERR_REG_BACKUP_QUARANTINE_MISSING':
+      return mt('Kayıt defteri yedeği karantinada bulunamadı.')
+    case 'DISCANS_ERR_REG_RESTORE_FAILED':
+      return mt('Kayıt defteri girdisi geri yüklenemedi.')
+  }
   if (
     /EPERM|EACCES|access is denied|erişim reddedildi|erişim engellendi|not permitted|izin verilmedi/i.test(
       trimmed
     )
   ) {
-    return 'Erişim reddedildi. Öğe başka bir uygulama tarafından kullanılıyor veya yönetici izni gerekiyor.'
+    return mt('Erişim reddedildi. Öğe başka bir uygulama tarafından kullanılıyor veya yönetici izni gerekiyor.')
   }
   if (/EBUSY|being used|kullanımda|kilitli/i.test(trimmed)) {
-    return 'Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.'
+    return mt('Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.')
   }
   if (/ENOENT|could not find|bulunamadı|does not exist/i.test(trimmed)) {
-    return 'Öğe artık bulunamadı.'
+    return mt('Öğe artık bulunamadı.')
   }
   return trimmed.length > 240 ? `${trimmed.slice(0, 240)}…` : trimmed
 }
@@ -146,11 +181,11 @@ const POWERSHELL_HELPERS = [
   '}',
   'function Move-Entry([string]$Source, [string]$Destination, [string]$Type) {',
   '  Ensure-ParentDirectory $Destination',
-  '  if (Test-Path -LiteralPath $Destination) { throw ("Hedef konum zaten dolu: " + $Destination) }',
+  '  if (Test-Path -LiteralPath $Destination) { throw ("DISCANS_ERR_DEST_OCCUPIED:" + $Destination) }',
   '  $info = Get-Item -LiteralPath $Source -Force',
-  '  if (($info.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Bağlantılı öğe güvenlik nedeniyle taşınmadı." }',
-  '  if ($Type -eq "directory" -and -not $info.PSIsContainer) { throw "Öğe türü değişti." }',
-  '  if ($Type -eq "file" -and $info.PSIsContainer) { throw "Öğe türü değişti." }',
+  '  if (($info.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw "DISCANS_ERR_SYMLINK" }',
+  '  if ($Type -eq "directory" -and -not $info.PSIsContainer) { throw "DISCANS_ERR_TYPE_CHANGED" }',
+  '  if ($Type -eq "file" -and $info.PSIsContainer) { throw "DISCANS_ERR_TYPE_CHANGED" }',
   '  try {',
   '    if ($info.PSIsContainer) { [System.IO.Directory]::Move($Source, $Destination) }',
   '    else { [System.IO.File]::Move($Source, $Destination) }',
@@ -164,7 +199,7 @@ const POWERSHELL_HELPERS = [
   '        [System.IO.File]::Copy($Source, $Destination, $false)',
   '      }',
   '      $destinationSize = Get-PathSize $Destination',
-  '      if ($sourceSize -ne $destinationSize) { throw "Kopyalama boyut doğrulaması başarısız." }',
+  '      if ($sourceSize -ne $destinationSize) { throw "DISCANS_ERR_COPY_SIZE" }',
   '      Remove-Item -LiteralPath $Source -Recurse -Force -ErrorAction Stop',
   '    } catch {',
   '      if (Test-Path -LiteralPath $Destination) {',
@@ -199,7 +234,7 @@ const CLEANUP_SCRIPT = [
   'foreach ($item in $config.items) {',
   '  $entry = @{ index = [int]$item.index; success = $false; error = "" }',
   '  try {',
-  '    if (-not (Test-Path -LiteralPath $item.source)) { throw "Öğe artık bulunamadı." }',
+  '    if (-not (Test-Path -LiteralPath $item.source)) { throw "DISCANS_ERR_ITEM_NOT_FOUND" }',
   '    Move-Entry $item.source $item.destination $item.type',
   '    $entry.success = $true',
   '  } catch {',
@@ -212,10 +247,10 @@ const CLEANUP_SCRIPT = [
   '  try {',
   '    Ensure-ParentDirectory $reg.backupPath',
   '    $exportExit = Invoke-Reg @("export", $reg.registryPath, $reg.backupPath, "/y")',
-  '    if ($exportExit -ne 0) { throw "Kayıt defteri yedeği oluşturulamadı." }',
-  '    if (-not (Test-Path -LiteralPath $reg.backupPath)) { throw "Kayıt defteri yedeği bulunamadı." }',
+  '    if ($exportExit -ne 0) { throw "DISCANS_ERR_REG_BACKUP_FAILED" }',
+  '    if (-not (Test-Path -LiteralPath $reg.backupPath)) { throw "DISCANS_ERR_REG_BACKUP_MISSING" }',
   '    $deleteExit = Invoke-Reg @("delete", $reg.registryPath, "/f")',
-  '    if ($deleteExit -ne 0) { throw "Kayıt defteri girdisi silinemedi." }',
+  '    if ($deleteExit -ne 0) { throw "DISCANS_ERR_REG_DELETE_FAILED" }',
   '    $entry.success = $true',
   '  } catch {',
   '    $entry.error = $_.Exception.Message',
@@ -242,9 +277,9 @@ const RESTORE_SCRIPT = [
   '    $originalExists = Test-Path -LiteralPath $item.originalPath',
   '    if (-not $quarantineExists) {',
   '      if ($originalExists) { $entry.success = $true }',
-  '      else { throw "Karantinadaki öğe bulunamadı." }',
+  '      else { throw "DISCANS_ERR_QUARANTINE_MISSING" }',
   '    } else {',
-  '      if ($originalExists) { throw ("Orijinal konum tekrar dolu: " + $item.originalPath) }',
+  '      if ($originalExists) { throw ("DISCANS_ERR_ORIG_OCCUPIED:" + $item.originalPath) }',
   '      Move-Entry $item.quarantinePath $item.originalPath $item.type',
   '      $entry.success = $true',
   '    }',
@@ -257,10 +292,10 @@ const RESTORE_SCRIPT = [
   '  $entry = @{ index = [int]$reg.index; success = $false; error = "" }',
   '  try {',
   '    $queryExit = Invoke-Reg @("query", $reg.registryPath)',
-  '    if ($queryExit -eq 0) { throw "Kayıt girdisi zaten mevcut; yedek karantinada korundu." }',
-  '    if (-not (Test-Path -LiteralPath $reg.backupPath)) { throw "Kayıt defteri yedeği karantinada bulunamadı." }',
+  '    if ($queryExit -eq 0) { throw "DISCANS_ERR_REG_EXISTS" }',
+  '    if (-not (Test-Path -LiteralPath $reg.backupPath)) { throw "DISCANS_ERR_REG_BACKUP_QUARANTINE_MISSING" }',
   '    $importExit = Invoke-Reg @("import", $reg.backupPath)',
-  '    if ($importExit -ne 0) { throw "Kayıt defteri girdisi geri yüklenemedi." }',
+  '    if ($importExit -ne 0) { throw "DISCANS_ERR_REG_RESTORE_FAILED" }',
   '    $entry.success = $true',
   '  } catch {',
   '    $entry.error = $_.Exception.Message',
@@ -345,10 +380,10 @@ async function runElevatedScript(
         code === 1223 ||
         /1223|canceled by the user|cancelled by the user|iptal edildi/i.test(stderr)
       ) {
-        throw new Error('Yönetici izni verilmedi. Hiçbir öğe değiştirilmedi.')
+        throw new Error(mt('Yönetici izni verilmedi. Hiçbir öğe değiştirilmedi.'))
       }
-      const detail = stderr.trim() || (error instanceof Error ? error.message : 'Bilinmeyen hata.')
-      throw new Error(`Yönetici işlemi başlatılamadı: ${detail.slice(0, 240)}`)
+      const detail = stderr.trim() || (error instanceof Error ? error.message : mt('Bilinmeyen hata.'))
+      throw new Error(mt('Yönetici işlemi başlatılamadı: {detail}', { detail: detail.slice(0, 240) }))
     }
     const raw = await readFile(payload.resultPath, 'utf8')
     return parseRunResult(raw)

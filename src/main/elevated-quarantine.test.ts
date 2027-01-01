@@ -12,6 +12,7 @@ import {
   runElevatedCleanup,
   runElevatedRestore
 } from './elevated-quarantine.ts'
+import { getMainLocale, setMainLocale } from './i18n.ts'
 
 test('elevation checks detect protected Windows locations and HKLM keys', () => {
   if (process.platform !== 'win32') return
@@ -26,13 +27,29 @@ test('elevation checks detect protected Windows locations and HKLM keys', () => 
 })
 
 test('cleanup errors are translated into short user messages', () => {
-  assert.match(
-    describeFileOperationError("EPERM: operation not permitted, mkdir 'C:\\Program Files (x86)\\Epic Pen'"),
-    /Erişim reddedildi/
-  )
-  assert.match(describeFileOperationError('EACCES: access is denied'), /Erişim reddedildi/)
-  assert.match(describeFileOperationError('ENOENT: no such file'), /bulunamadı/)
-  assert.equal(describeFileOperationError('Beklenmeyen hata'), 'Beklenmeyen hata')
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.match(
+      describeFileOperationError("EPERM: operation not permitted, mkdir 'C:\\Program Files (x86)\\Epic Pen'"),
+      /Access denied/
+    )
+    assert.match(describeFileOperationError('EACCES: access is denied'), /Access denied/)
+    assert.match(describeFileOperationError('ENOENT: no such file'), /no longer be found/)
+    assert.match(describeFileOperationError('DISCANS_ERR_SYMLINK'), /symbolic link|linked item/i)
+    assert.equal(describeFileOperationError('Unexpected error'), 'Unexpected error')
+
+    setMainLocale('tr')
+    assert.match(
+      describeFileOperationError("EPERM: operation not permitted, mkdir 'C:\\Program Files (x86)\\Epic Pen'"),
+      /Erişim reddedildi/
+    )
+    assert.match(describeFileOperationError('EACCES: access is denied'), /Erişim reddedildi/)
+    assert.match(describeFileOperationError('ENOENT: no such file'), /bulunamadı/)
+    assert.equal(describeFileOperationError('Beklenmeyen hata'), 'Beklenmeyen hata')
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test(

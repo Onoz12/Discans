@@ -9,6 +9,7 @@ import type {
   StorageCategory,
   StorageCategoryTotals
 } from '../shared/disk-storage-analyzer'
+import { mt } from './i18n.ts'
 const DOCUMENT_EXTENSIONS = new Set([
   '.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt', '.md', '.csv', '.xls', '.xlsx',
   '.ppt', '.pptx', '.json', '.xml', '.yaml', '.yml', '.log'
@@ -110,24 +111,24 @@ export function isSkippableTraversalError(error: unknown): boolean {
 }
 
 function getScanErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
+  return error instanceof Error ? error.message : mt('Bilinmeyen dosya sistemi hatası.')
 }
 
 function getUserFacingSkipMessage(code: string | null): string {
   switch (code) {
     case 'EACCES':
     case 'EPERM':
-      return 'Erişim izni reddedildi.'
+      return mt('Erişim izni reddedildi.')
     case 'EBUSY':
-      return 'Dosya veya klasör başka bir işlem tarafından kullanılıyor.'
+      return mt('Dosya veya klasör başka bir işlem tarafından kullanılıyor.')
     case 'ENOENT':
-      return 'Öğe tarama sırasında kaldırıldı veya bulunamadı.'
+      return mt('Öğe tarama sırasında kaldırıldı veya bulunamadı.')
     case 'ENOTDIR':
-      return 'Öğe beklenen klasör değil; tarama sırasında değişmiş olabilir.'
+      return mt('Öğe beklenen klasör değil; tarama sırasında değişmiş olabilir.')
     case 'EINVAL':
-      return 'Dosya sistemi bu öğeyi bu işlem için kabul etmedi.'
+      return mt('Dosya sistemi bu öğeyi bu işlem için kabul etmedi.')
     default:
-      return 'Öğe geçici veya güvenlik nedeniyle atlandı.'
+      return mt('Öğe geçici veya güvenlik nedeniyle atlandı.')
   }
 }
 
@@ -164,7 +165,9 @@ export async function listDiskStorageLocations(): Promise<DiskStorageLocation[]>
       return [{ path: root, label: root, totalBytes, freeBytes }]
     } catch (error) {
       throw new Error(
-        `Disk bilgisi alınamadı: ${error instanceof Error ? error.message : 'Bilinmeyen hata'}`
+        mt('Disk bilgisi alınamadı: {error}', {
+          error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+        })
       )
     }
   }
@@ -196,9 +199,10 @@ export async function listDiskStorageLocations(): Promise<DiskStorageLocation[]>
         continue
       }
       throw new Error(
-        `${drive} sürücüsü bilgisi alınamadı: ${
-          error instanceof Error ? error.message : 'Bilinmeyen hata'
-        }`
+        mt('{drive} sürücüsü bilgisi alınamadı: {error}', {
+          drive,
+          error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+        })
       )
     }
   }
@@ -217,13 +221,13 @@ export async function scanDiskStorage(
   }
 ): Promise<DiskStorageResult> {
   if (typeof requestedPath !== 'string' || requestedPath.trim() === '') {
-    throw new Error('Tarama için geçerli bir klasör seçin.')
+    throw new Error(mt('Tarama için geçerli bir klasör seçin.'))
   }
 
   const rootPath = await realpath(path.resolve(requestedPath))
   const rootInfo = await lstat(rootPath)
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
-    throw new Error('Seçilen yol erişilebilir bir klasör değil.')
+    throw new Error(mt('Seçilen yol erişilebilir bir klasör değil.'))
   }
 
   const root: DiskStorageNode = {
@@ -285,7 +289,7 @@ export async function scanDiskStorage(
   notifyProgress(rootPath, true)
   const checkControls = async () => {
     if (controls?.isCancelled?.()) {
-      throw new Error('Disk taraması kullanıcı tarafından durduruldu.')
+      throw new Error(mt('Disk taraması kullanıcı tarafından durduruldu.'))
     }
     await controls?.waitWhilePaused?.()
   }
@@ -296,7 +300,7 @@ export async function scanDiskStorage(
       skippedItems.push({
         path: itemPath,
         code,
-        message: code ? getUserFacingSkipMessage(code) : 'Öğe tarama sırasında atlandı.'
+        message: code ? getUserFacingSkipMessage(code) : mt('Öğe tarama sırasında atlandı.')
       })
     }
   }
@@ -314,7 +318,12 @@ export async function scanDiskStorage(
         recordSkippedItem(current.path, error)
         continue
       }
-      throw new Error(`Klasör okunamadı (${current.path}): ${getScanErrorMessage(error)}`)
+      throw new Error(
+        mt('Klasör okunamadı ({path}): {error}', {
+          path: current.path,
+          error: getScanErrorMessage(error)
+        })
+      )
     }
 
     try {
@@ -444,7 +453,12 @@ export async function scanDiskStorage(
             recordSkippedItem(entryPath, error)
             continue
           }
-          throw new Error(`Öğe bilgisi alınamadı (${entryPath}): ${getScanErrorMessage(error)}`)
+          throw new Error(
+            mt('Öğe bilgisi alınamadı ({path}): {error}', {
+              path: entryPath,
+              error: getScanErrorMessage(error)
+            })
+          )
         }
       }
     } catch (error) {
@@ -452,7 +466,12 @@ export async function scanDiskStorage(
         recordSkippedItem(current.path, error)
         continue
       }
-      throw new Error(`Klasör taranamadı (${current.path}): ${getScanErrorMessage(error)}`)
+      throw new Error(
+        mt('Klasör taranamadı ({path}): {error}', {
+          path: current.path,
+          error: getScanErrorMessage(error)
+        })
+      )
     }
   }
 
@@ -514,7 +533,7 @@ export async function scanDiskStorage(
     driveFreeBytes = Number.isFinite(free) ? free : null
   } catch {
     if (path.parse(rootPath).root === rootPath) {
-      throw new Error('Seçilen sürücünün kapasite bilgisi alınamadı.')
+      throw new Error(mt('Seçilen sürücünün kapasite bilgisi alınamadı.'))
     }
   }
 

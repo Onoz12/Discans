@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { matchLeftoverDirectory } from './uninstaller-leftover-matcher.ts'
+import { getMainLocale, setMainLocale } from './i18n.ts'
 
 const brawlhalla = {
   name: 'Brawlhalla',
@@ -14,11 +15,23 @@ test('does not match shared NVIDIA folders for another app', () => {
 })
 
 test('matches an exact application folder with high confidence', () => {
-  assert.deepEqual(matchLeftoverDirectory('Brawlhalla', brawlhalla), {
-    confidence: 'high',
-    rule: 'Uygulama adıyla tam eşleşme',
-    matchedTerm: 'Brawlhalla'
-  })
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.deepEqual(matchLeftoverDirectory('Brawlhalla', brawlhalla), {
+      confidence: 'high',
+      rule: 'Exact match with application name',
+      matchedTerm: 'Brawlhalla'
+    })
+    setMainLocale('tr')
+    assert.deepEqual(matchLeftoverDirectory('Brawlhalla', brawlhalla), {
+      confidence: 'high',
+      rule: 'Uygulama adıyla tam eşleşme',
+      matchedTerm: 'Brawlhalla'
+    })
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('does not match a folder belonging to another installed application', () => {
@@ -50,28 +63,61 @@ test('rejects folders matching another installed application publisher or instal
 })
 
 test('matches an exact install-folder name with medium confidence', () => {
-  assert.deepEqual(
-    matchLeftoverDirectory('Brawlhalla-Win64', {
-      ...brawlhalla,
-      installLocation: 'C:\\Games\\Brawlhalla-Win64'
-    }),
-    {
-      confidence: 'medium',
-      rule: 'Kurulum klasörü adıyla tam eşleşme',
-      matchedTerm: 'Brawlhalla-Win64'
-    }
-  )
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.deepEqual(
+      matchLeftoverDirectory('Brawlhalla-Win64', {
+        ...brawlhalla,
+        installLocation: 'C:\\Games\\Brawlhalla-Win64'
+      }),
+      {
+        confidence: 'medium',
+        rule: 'Exact match with installation folder name',
+        matchedTerm: 'Brawlhalla-Win64'
+      }
+    )
+    setMainLocale('tr')
+    assert.deepEqual(
+      matchLeftoverDirectory('Brawlhalla-Win64', {
+        ...brawlhalla,
+        installLocation: 'C:\\Games\\Brawlhalla-Win64'
+      }),
+      {
+        confidence: 'medium',
+        rule: 'Kurulum klasörü adıyla tam eşleşme',
+        matchedTerm: 'Brawlhalla-Win64'
+      }
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('matches the normalized publisher and product name as a medium-confidence term', () => {
-  assert.deepEqual(
-    matchLeftoverDirectory('UbisoftBrawlhalla', brawlhalla),
-    {
-      confidence: 'medium',
-      rule: 'Yayıncı ve ürün adıyla tam eşleşme',
-      matchedTerm: 'Ubisoft Brawlhalla'
-    }
-  )
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.deepEqual(
+      matchLeftoverDirectory('UbisoftBrawlhalla', brawlhalla),
+      {
+        confidence: 'medium',
+        rule: 'Exact match with publisher and product name',
+        matchedTerm: 'Ubisoft Brawlhalla'
+      }
+    )
+    setMainLocale('tr')
+    assert.deepEqual(
+      matchLeftoverDirectory('UbisoftBrawlhalla', brawlhalla),
+      {
+        confidence: 'medium',
+        rule: 'Yayıncı ve ürün adıyla tam eşleşme',
+        matchedTerm: 'Ubisoft Brawlhalla'
+      }
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('does not use generic words or substring matches', () => {

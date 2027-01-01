@@ -86,6 +86,8 @@ import {
   recordDiscansTestEvent,
   setDiscansTestScopeEnabled
 } from './discans-test-scope.ts'
+import { isLocale, resolveLocaleFromTag } from '../shared/locale.ts'
+import { mt, setMainLocale } from './i18n.ts'
 setDiscansTestScopeEnabled(!app.isPackaged)
 
 const execFileAsync = promisify(execFile)
@@ -193,10 +195,10 @@ function notifyDiskScan(status: 'completed' | 'cancelled' | 'failed'): void {
   if (!appSettings.notifyScanComplete) return
   const body =
     status === 'completed'
-      ? 'Disk taraması tamamlandı.'
+      ? mt('Disk taraması tamamlandı.')
       : status === 'cancelled'
-        ? 'Disk taraması durduruldu.'
-        : 'Disk taraması tamamlanamadı.'
+        ? mt('Disk taraması durduruldu.')
+        : mt('Disk taraması tamamlanamadı.')
 
   try {
     if (Notification.isSupported()) {
@@ -269,14 +271,14 @@ function isWithinRoot(root: string, candidate: string): boolean {
 
 async function scanTemp(folderPath: unknown): Promise<TempScanResult> {
   if (typeof folderPath !== 'string' || folderPath.trim() === '') {
-    throw new Error('Geçici dosya taraması için geçerli bir klasör yolu gerekli.')
+    throw new Error(mt('Geçici dosya taraması için geçerli bir klasör yolu gerekli.'))
   }
   const testRoot = getDiscansTestRoot()
   let requestedRoot: string
   if (testRoot) {
     const resolvedFolder = await assertDiscansTestPath(
       folderPath,
-      'Geçici dosya tarama yolu',
+      mt('Geçici dosya tarama yolu'),
       testRoot,
       true
     )
@@ -285,10 +287,10 @@ async function scanTemp(folderPath: unknown): Promise<TempScanResult> {
     requestedRoot = path.resolve(folderPath)
   }
   const root = await realpath(requestedRoot)
-  if (testRoot) await assertDiscansTestPath(root, 'Geçici dosya tarama yolu', testRoot)
+  if (testRoot) await assertDiscansTestPath(root, mt('Geçici dosya tarama yolu'), testRoot)
   const rootInfo = await lstat(root)
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
-    throw new Error('Kullanıcı geçici dosya klasörü güvenli bir dizin değil.')
+    throw new Error(mt('Kullanıcı geçici dosya klasörü güvenli bir dizin değil.'))
   }
 
   const pendingDirectories = [root]
@@ -364,7 +366,7 @@ async function scanTemp(folderPath: unknown): Promise<TempScanResult> {
 
 async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCleanResult> {
   if (typeof scanId !== 'string' || !currentSnapshot || scanId !== currentSnapshot.id) {
-    throw new Error('Tarama sonucu geçersiz veya süresi dolmuş. Lütfen yeniden tarayın.')
+    throw new Error(mt('Tarama sonucu geçersiz veya süresi dolmuş. Lütfen yeniden tarayın.'))
   }
 
   const { root, files } = currentSnapshot.scan
@@ -374,14 +376,15 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
     ? { response: 0 }
     : await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Geçici dosyaları temizle',
-    message: `${files.length} dosya silinecek.`,
-    detail: `Yaklaşık boyut: ${formatByteEstimate(totalBytes)}. Son 24 saatte değiştirilen dosyalar ve klasörler korunur. ${
-      useQuarantine
-        ? 'Dosyalar karantinaya alınır ve geri yüklenebilir.'
-        : 'Karantina kapalı olduğu için dosyalar kalıcı olarak silinir ve geri alınamaz.'
-    }`,
-    buttons: [useQuarantine ? 'Karantinaya Al' : 'Kalıcı Olarak Sil', 'Vazgeç'],
+    title: mt('Geçici dosyaları temizle'),
+    message: mt('{count} dosya silinecek.', { count: files.length }),
+    detail: mt('Yaklaşık boyut: {size}. Son 24 saatte değiştirilen dosyalar ve klasörler korunur. {modeDetail}', {
+      size: formatByteEstimate(totalBytes),
+      modeDetail: useQuarantine
+        ? mt('Dosyalar karantinaya alınır ve geri yüklenebilir.')
+        : mt('Karantina kapalı olduğu için dosyalar kalıcı olarak silinir ve geri alınamaz.')
+    }),
+    buttons: [useQuarantine ? mt('Karantinaya Al') : mt('Kalıcı Olarak Sil'), mt('Vazgeç')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -452,15 +455,15 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
     return { status: 'completed', deletedFiles, deletedBytes, skippedFiles, undoId: record.id }
   } catch (error) {
     throw new Error(
-      `Geçici dosyalar güvenli karantinaya alınamadı: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata'
-      }`
+      mt('Geçici dosyalar güvenli karantinaya alınamadı: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+      })
     )
   }
 }
 
 async function undoTempCleanup(undoId: unknown): Promise<TempCleanResult> {
-  if (typeof undoId !== 'string') throw new Error('Geri alma kaydı geçersiz.')
+  if (typeof undoId !== 'string') throw new Error(mt('Geri alma kaydı geçersiz.'))
   const result = await restoreQuarantineRecord(undoId)
   return {
     status: 'completed',
@@ -473,10 +476,10 @@ async function undoTempCleanup(undoId: unknown): Promise<TempCleanResult> {
 
 async function emptyRecycleBin(window: BrowserWindow): Promise<'completed' | 'cancelled'> {
   if (getDiscansTestRoot()) {
-    throw new Error('Windows Çöp Kutusu test kipinde kullanılamaz.')
+    throw new Error(mt('Windows Çöp Kutusu test kipinde kullanılamaz.'))
   }
   if (process.platform !== 'win32') {
-    throw new Error('Çöp Kutusu temizliği şu anda yalnızca Windows üzerinde destekleniyor.')
+    throw new Error(mt('Çöp Kutusu temizliği şu anda yalnızca Windows üzerinde destekleniyor.'))
   }
 
   let estimatedBytes: number | null = null
@@ -487,17 +490,17 @@ async function emptyRecycleBin(window: BrowserWindow): Promise<'completed' | 'ca
   }
   const sizeDetail =
     estimatedBytes === null
-      ? 'Tahmini boyut hesaplanamadı.'
+      ? mt('Tahmini boyut hesaplanamadı.')
       : estimatedBytes === 0
-        ? 'Tahmini boyut: 0 B (Çöp Kutusu boş görünüyor).'
-        : `Tahmini boyut: ${formatByteEstimate(estimatedBytes)}.`
+        ? mt('Tahmini boyut: 0 B (Çöp Kutusu boş görünüyor).')
+        : mt('Tahmini boyut: {size}.', { size: formatByteEstimate(estimatedBytes) })
 
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Çöp Kutusunu boşalt',
-    message: 'Windows Çöp Kutusu kalıcı olarak boşaltılacak.',
-    detail: `${sizeDetail} Bu işlem geri alınamaz. Devam etmek istiyor musunuz?`,
-    buttons: ['Çöp Kutusunu Boşalt', 'Vazgeç'],
+    title: mt('Çöp Kutusunu boşalt'),
+    message: mt('Windows Çöp Kutusu kalıcı olarak boşaltılacak.'),
+    detail: mt('{sizeDetail} Bu işlem geri alınamaz. Devam etmek istiyor musunuz?', { sizeDetail }),
+    buttons: [mt('Çöp Kutusunu Boşalt'), mt('Vazgeç')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -518,7 +521,7 @@ interface ResolvedContextItem {
 
 function parseNativeContextMenuTarget(value: unknown): NativeContextMenuTarget {
   if (typeof value !== 'object' || value === null || !('kind' in value)) {
-    throw new Error('Bağlam menüsü hedefi geçersiz.')
+    throw new Error(mt('Bağlam menüsü hedefi geçersiz.'))
   }
   if (
     value.kind === 'scan-item' &&
@@ -536,17 +539,17 @@ function parseNativeContextMenuTarget(value: unknown): NativeContextMenuTarget {
   ) {
     return { kind: 'application', appId: value.appId }
   }
-  throw new Error('Bağlam menüsü hedefi geçersiz.')
+  throw new Error(mt('Bağlam menüsü hedefi geçersiz.'))
 }
 
 function readNativeContextMenuLabels(value: unknown): NativeContextMenuLabels {
   if (typeof value !== 'object' || value === null) {
-    throw new Error('Bağlam menüsü metinleri geçersiz.')
+    throw new Error(mt('Bağlam menüsü metinleri geçersiz.'))
   }
   const read = (key: keyof NativeContextMenuLabels): string => {
     const text = Object.getOwnPropertyDescriptor(value, key)?.value
     if (typeof text !== 'string' || !text.trim() || text.length > 160) {
-      throw new Error('Bağlam menüsü metinleri geçersiz.')
+      throw new Error(mt('Bağlam menüsü metinleri geçersiz.'))
     }
     return text
   }
@@ -570,7 +573,7 @@ function getKnownApplication(target: NativeContextMenuTarget) {
   if (target.kind !== 'application') return null
   const application = getKnownInstalledApplication(target.appId)
   if (!application) {
-    throw new Error('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar deneyin.')
+    throw new Error(mt('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar deneyin.'))
   }
   return application
 }
@@ -579,7 +582,7 @@ async function resolveKnownContextItem(
   target: NativeContextMenuTarget
 ): Promise<ResolvedContextItem | null> {
   if (process.platform !== 'win32') {
-    throw new Error('Bu işlem yalnızca Windows üzerinde kullanılabilir.')
+    throw new Error(mt('Bu işlem yalnızca Windows üzerinde kullanılabilir.'))
   }
 
   let requestedPath: string
@@ -590,7 +593,7 @@ async function resolveKnownContextItem(
       !path.win32.isAbsolute(target.path) ||
       !isKnownScanPath(latestDiskScanPaths, target.scanId, target.path)
     ) {
-      throw new Error('Yol son disk taramasındaki bilinen öğelerden biri değil.')
+      throw new Error(mt('Yol son disk taramasındaki bilinen öğelerden biri değil.'))
     }
     requestedPath = path.win32.resolve(target.path)
   } else {
@@ -600,7 +603,7 @@ async function resolveKnownContextItem(
       application.installLocation.length > 32_767 ||
       !path.win32.isAbsolute(application.installLocation)
     ) {
-      throw new Error('Uygulamanın kayıtlı yükleme yolu geçersiz.')
+      throw new Error(mt('Uygulamanın kayıtlı yükleme yolu geçersiz.'))
     }
     requestedPath = path.win32.resolve(application.installLocation)
   }
@@ -612,11 +615,11 @@ async function resolveKnownContextItem(
       target.kind === 'scan-item' &&
       !isKnownScanPath(latestDiskScanPaths, target.scanId, resolvedPath)
     ) {
-      throw new Error('Yolun gerçek hedefi son disk taramasındaki bilinen öğelerden biri değil.')
+      throw new Error(mt('Yolun gerçek hedefi son disk taramasındaki bilinen öğelerden biri değil.'))
     }
     const resolvedInfo = await lstat(resolvedPath)
     if (!resolvedInfo.isDirectory() && !resolvedInfo.isFile()) {
-      throw new Error('Yol bir dosya veya klasör değil.')
+      throw new Error(mt('Yol bir dosya veya klasör değil.'))
     }
     return {
       path: resolvedPath,
@@ -626,9 +629,9 @@ async function resolveKnownContextItem(
     }
   } catch (error) {
     throw new Error(
-      `Dosya veya klasör doğrulanamadı: ${
-        error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
-      }`
+      mt('Dosya veya klasör doğrulanamadı: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen dosya sistemi hatası.')
+      })
     )
   }
 }
@@ -669,14 +672,14 @@ function invalidateKnownScanPath(targetPath: string): void {
 async function openDiskItemInExplorer(targetValue: unknown): Promise<void> {
   const target = parseNativeContextMenuTarget(targetValue)
   const item = await resolveKnownContextItem(target)
-  if (!item) throw new Error('Bu uygulama için yükleme yolu kayıtlı değil.')
+  if (!item) throw new Error(mt('Bu uygulama için yükleme yolu kayıtlı değil.'))
   shell.showItemInFolder(item.path)
 }
 
 async function copyKnownContextPath(targetValue: unknown): Promise<void> {
   const target = parseNativeContextMenuTarget(targetValue)
   const item = await resolveKnownContextItem(target)
-  if (!item) throw new Error('Bu uygulama için yükleme yolu kayıtlı değil.')
+  if (!item) throw new Error(mt('Bu uygulama için yükleme yolu kayıtlı değil.'))
   clipboard.writeText(item.path)
 }
 
@@ -697,14 +700,14 @@ async function quarantineLargeFile(
 ): Promise<{ status: 'cancelled' | 'quarantined'; recordId?: string }> {
   const target = parseNativeContextMenuTarget(targetValue)
   if (target.kind !== 'scan-item') {
-    throw new Error('Büyük dosya seçimi geçersiz.')
+    throw new Error(mt('Büyük dosya seçimi geçersiz.'))
   }
   const item = await resolveKnownContextItem(target)
   if (!item || item.isSymbolicLink || item.type !== 'file') {
-    throw new Error('Yalnızca normal dosyalar karantinaya alınabilir.')
+    throw new Error(mt('Yalnızca normal dosyalar karantinaya alınabilir.'))
   }
   const resolvedPath = item.path
-  if (getDiscansTestRoot()) await assertDiscansTestPath(resolvedPath, 'Büyük dosya')
+  if (getDiscansTestRoot()) await assertDiscansTestPath(resolvedPath, mt('Büyük dosya'))
   const fileInfo = await lstat(resolvedPath)
   const installedApplications = (await listInstalledApplications()).applications.filter(
     (application) => application.installationState === 'installed'
@@ -725,19 +728,19 @@ async function quarantineLargeFile(
       getLargeFileExcludedRoots()
     ).length === 1
   if (!isEligible()) {
-    throw new Error('Dosya artık büyük dosya kurallarına uymuyor; lütfen taramayı yenileyin.')
+    throw new Error(mt('Dosya artık büyük dosya kurallarına uymuyor; lütfen taramayı yenileyin.'))
   }
 
   if (isContextItemProtected(resolvedPath)) {
-    throw new Error('Sistem, uygulama ve karantina yolları büyük dosya listesinden kaldırılamaz.')
+    throw new Error(mt('Sistem, uygulama ve karantina yolları büyük dosya listesinden kaldırılamaz.'))
   }
 
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Dosyayı karantinaya al',
-    message: 'Bu dosya geri alınabilir şekilde karantinaya taşınacak.',
-    detail: `${resolvedPath}\n\nKalıcı silme bu işlemde kullanılamaz.`,
-    buttons: ['Karantinaya Al', 'Vazgeç'],
+    title: mt('Dosyayı karantinaya al'),
+    message: mt('Bu dosya geri alınabilir şekilde karantinaya taşınacak.'),
+    detail: mt('{path}\n\nKalıcı silme bu işlemde kullanılamaz.', { path: resolvedPath }),
+    buttons: [mt('Karantinaya Al'), mt('Vazgeç')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -745,7 +748,7 @@ async function quarantineLargeFile(
   if (confirmation.response !== 0) return { status: 'cancelled' }
 
   const currentItem = await resolveKnownContextItem(target)
-  if (!currentItem) throw new Error('Dosya tarama sırasında kaldırıldı.')
+  if (!currentItem) throw new Error(mt('Dosya tarama sırasında kaldırıldı.'))
   const currentInfo = await lstat(currentItem.path)
   if (
     currentItem.isSymbolicLink ||
@@ -754,10 +757,10 @@ async function quarantineLargeFile(
     currentInfo.size !== fileInfo.size ||
     currentInfo.mtimeMs !== fileInfo.mtimeMs
   ) {
-    throw new Error('Dosya onay sırasında değişti; lütfen taramayı yenileyin.')
+    throw new Error(mt('Dosya onay sırasında değişti; lütfen taramayı yenileyin.'))
   }
   if (!isEligible()) {
-    throw new Error('Dosya artık büyük dosya kurallarına uymuyor; lütfen taramayı yenileyin.')
+    throw new Error(mt('Dosya artık büyük dosya kurallarına uymuyor; lütfen taramayı yenileyin.'))
   }
 
   const record = await quarantineItems([{ path: resolvedPath, type: 'file' }])
@@ -775,39 +778,47 @@ async function removeCategoryItem(
   const action: RemoveCategoryItemAction =
     actionValue === 'quarantine' || actionValue === 'delete' ? actionValue : 'choose'
   if (actionValue !== 'choose' && actionValue !== 'quarantine' && actionValue !== 'delete') {
-    throw new Error('Öğe kaldırma işlemi geçersiz.')
+    throw new Error(mt('Öğe kaldırma işlemi geçersiz.'))
   }
   const item = await resolveKnownContextItem(target)
-  if (!item) throw new Error('Bu uygulama için yükleme yolu kayıtlı değil.')
+  if (!item) throw new Error(mt('Bu uygulama için yükleme yolu kayıtlı değil.'))
   if (item.isSymbolicLink) {
-    throw new Error('Sembolik bağlantılar buradan kaldırılamaz.')
+    throw new Error(mt('Sembolik bağlantılar buradan kaldırılamaz.'))
   }
   const resolvedPath = item.path
-  if (getDiscansTestRoot()) await assertDiscansTestPath(resolvedPath, 'Kaldırılacak öğe')
+  if (getDiscansTestRoot()) await assertDiscansTestPath(resolvedPath, mt('Kaldırılacak öğe'))
   const itemType = item.type
   if (isContextItemProtected(resolvedPath)) {
-    throw new Error('Sistem, uygulama veya karantina klasörleri kategori penceresinden kaldırılamaz.')
+    throw new Error(mt('Sistem, uygulama veya karantina klasörleri kategori penceresinden kaldırılamaz.'))
   }
 
   const useQuarantineFirst = appSettings.preferQuarantine
+  const quarantineConfirmLabel = labels?.quarantineConfirm ?? mt('Karantinaya Al')
+  const deleteConfirmLabel = labels?.deleteConfirm ?? mt('Kalıcı Olarak Sil')
+  const cancelLabel = labels?.cancel ?? mt('Vazgeç')
   const buttons =
     action === 'quarantine'
-      ? [labels?.quarantineConfirm ?? 'Karantinaya Al', labels?.cancel ?? 'Vazgeç']
+      ? [quarantineConfirmLabel, cancelLabel]
       : action === 'delete'
-        ? [labels?.deleteConfirm ?? 'Kalıcı Olarak Sil', labels?.cancel ?? 'Vazgeç']
+        ? [deleteConfirmLabel, cancelLabel]
         : useQuarantineFirst
-          ? ['Karantinaya Al', 'Kalıcı Olarak Sil', 'Vazgeç']
-          : ['Kalıcı Olarak Sil', 'Karantinaya Al', 'Vazgeç']
+          ? [quarantineConfirmLabel, deleteConfirmLabel, cancelLabel]
+          : [deleteConfirmLabel, quarantineConfirmLabel, cancelLabel]
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: labels?.confirmTitle ?? 'Öğe kaldırma onayı',
+    title: labels?.confirmTitle ?? mt('Öğe kaldırma onayı'),
     message:
       action === 'quarantine'
-        ? labels?.quarantineMessage ?? 'Bu öğe geri alınabilir şekilde karantinaya taşınacak.'
+        ? labels?.quarantineMessage ?? mt('Bu öğe geri alınabilir şekilde karantinaya taşınacak.')
         : action === 'delete'
-          ? labels?.deleteMessage ?? 'Bu öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.'
-          : `${itemType === 'directory' ? 'Klasör' : 'Dosya'} kaldırılacak`,
-    detail: `${resolvedPath}\n\n${itemType === 'directory' ? 'Klasör içeriği de işlenir.' : ''}`,
+          ? labels?.deleteMessage ?? mt('Bu öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.')
+          : itemType === 'directory'
+            ? mt('Klasör kaldırılacak')
+            : mt('Dosya kaldırılacak'),
+    detail:
+      itemType === 'directory'
+        ? `${resolvedPath}\n\n${mt('Klasör içeriği de işlenir.')}`
+        : resolvedPath,
     buttons,
     defaultId: buttons.length - 1,
     cancelId: buttons.length - 1,
@@ -821,7 +832,7 @@ async function removeCategoryItem(
       (useQuarantineFirst ? confirmation.response === 0 : confirmation.response === 1))
 
   const currentItem = await resolveKnownContextItem(target)
-  if (!currentItem) throw new Error('Öğe onay sırasında kaldırıldı.')
+  if (!currentItem) throw new Error(mt('Öğe onay sırasında kaldırıldı.'))
   const currentInfo = await lstat(currentItem.path)
   if (
     currentItem.isSymbolicLink ||
@@ -829,7 +840,7 @@ async function removeCategoryItem(
     (itemType === 'directory' ? !currentInfo.isDirectory() : !currentInfo.isFile()) ||
     isContextItemProtected(currentItem.path)
   ) {
-    throw new Error('Öğe onay sırasında değişti; lütfen kategoriyi yeniden tarayın.')
+    throw new Error(mt('Öğe onay sırasında değişti; lütfen kategoriyi yeniden tarayın.'))
   }
 
   if (quarantineSelected) {
@@ -951,7 +962,7 @@ function applyWindowStartupBehavior(
 function getMainWindow(): BrowserWindow {
   const window = mainWindow ?? BrowserWindow.getAllWindows()[0]
   if (!window || window.isDestroyed()) {
-    throw new Error('Uygulama penceresi kullanılabilir değil.')
+    throw new Error(mt('Uygulama penceresi kullanılabilir değil.'))
   }
   return window
 }
@@ -962,7 +973,7 @@ function requireTrustedInvoke(event: IpcMainInvokeEvent): BrowserWindow {
     event.sender !== window.webContents ||
     event.senderFrame !== window.webContents.mainFrame
   ) {
-    throw new Error('İstek güvenilir uygulama penceresinden gelmedi.')
+    throw new Error(mt('İstek güvenilir uygulama penceresinden gelmedi.'))
   }
   return window
 }
@@ -979,6 +990,7 @@ async function trackScan<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 app.whenReady().then(async () => {
+  setMainLocale(resolveLocaleFromTag(app.getLocale()))
   const settingsPath = path.join(app.getPath('userData'), 'settings.json')
   try {
     appSettings = await loadAppSettings(settingsPath)
@@ -1007,6 +1019,11 @@ app.whenReady().then(async () => {
     autoUpdaterController?.setAutomaticChecksEnabled(appSettings.checkForUpdatesAutomatically)
     applyWindowStartupBehavior(window, appSettings.windowStartupBehavior)
     return appSettings
+  })
+  registerInvokeHandler('app-settings:set-locale', (event, locale: unknown) => {
+    requireTrustedInvoke(event)
+    if (!isLocale(locale)) return
+    setMainLocale(locale)
   })
   registerInvokeHandler('auto-updater:get-status', (event) => {
     requireTrustedInvoke(event)
@@ -1120,7 +1137,7 @@ app.whenReady().then(async () => {
   registerInvokeHandler('quarantine:clean-expired', (event, retentionDays: unknown) => {
     requireTrustedInvoke(event)
     if (retentionDays !== 30 && retentionDays !== 90) {
-      throw new Error('Karantina saklama süresi geçersiz.')
+      throw new Error(mt('Karantina saklama süresi geçersiz.'))
     }
     return cleanExpiredQuarantineRecords(retentionDays)
   })
@@ -1189,7 +1206,7 @@ app.whenReady().then(async () => {
       return testRoot
     }
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
-      title: 'Taranacak klasörü seçin',
+      title: mt('Taranacak klasörü seçin'),
       properties: ['openDirectory']
     })
     const selectedFolder = selection.canceled ? null : selection.filePaths[0] ?? null
@@ -1201,20 +1218,20 @@ app.whenReady().then(async () => {
     async (event, folderPath: unknown) => {
       requireTrustedInvoke(event)
       if (typeof folderPath !== 'string' || folderPath.trim() === '') {
-        throw new Error('Klasör durumu için geçerli bir klasör yolu gerekli.')
+        throw new Error(mt('Klasör durumu için geçerli bir klasör yolu gerekli.'))
       }
       return probeDiskStorageFolderState(folderPath)
     }
   )
   registerInvokeHandler('disk-storage-analyzer:scan', async (event, folderPath: unknown) => {
     if (typeof folderPath !== 'string') {
-      throw new Error('Tarama yolu metin biçiminde olmalıdır.')
+      throw new Error(mt('Tarama yolu metin biçiminde olmalıdır.'))
     }
     requireTrustedInvoke(event)
     if (getDiscansTestRoot()) {
-      await assertDiscansTestPath(folderPath, 'Disk tarama yolu', getDiscansTestRoot(), true)
+      await assertDiscansTestPath(folderPath, mt('Disk tarama yolu'), getDiscansTestRoot(), true)
     }
-    if (diskScanRunning) throw new Error('Başka bir disk taraması devam ediyor.')
+    if (diskScanRunning) throw new Error(mt('Başka bir disk taraması devam ediyor.'))
     await recordDiscansTestEvent('disk-scan-started')
     diskScanRunning = true
     activeScanOperations += 1
@@ -1480,7 +1497,7 @@ app.whenReady().then(async () => {
         limit < 1 ||
         limit > DISK_SCAN_CHUNK_SIZE
       ) {
-        throw new Error('Tarama sonucu parçası isteği geçersiz veya süresi dolmuş.')
+        throw new Error(mt('Tarama sonucu parçası isteği geçersiz veya süresi dolmuş.'))
       }
 
       return diskScanCache.nodes.slice(offset, offset + limit).map((node) => ({
@@ -1503,7 +1520,7 @@ app.whenReady().then(async () => {
   registerInvokeHandler('disk-storage-analyzer:find-duplicates', async (event, scanId: unknown) => {
     requireTrustedInvoke(event)
     if (typeof scanId !== 'string' || !latestDiskScanFiles || latestDiskScanFiles.scanId !== scanId) {
-      throw new Error('Tarama sonucu süresi dolmuş. Lütfen yeniden tarayın.')
+      throw new Error(mt('Tarama sonucu süresi dolmuş. Lütfen yeniden tarayın.'))
     }
     const files = latestDiskScanFiles.files
     return trackScan(async () => ({
@@ -1556,10 +1573,10 @@ app.whenReady().then(async () => {
     async (event, appId: unknown, depth: unknown, requestId: unknown) => {
       const window = requireTrustedInvoke(event)
       if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 160) {
-        throw new Error('Kalıntı tarama isteği geçersiz.')
+        throw new Error(mt('Kalıntı tarama isteği geçersiz.'))
       }
       if (leftoverScanCancellations.has(requestId)) {
-        throw new Error('Bu kalıntı taraması zaten devam ediyor.')
+        throw new Error(mt('Bu kalıntı taraması zaten devam ediyor.'))
       }
       let cancelled = false
       leftoverScanCancellations.set(requestId, () => {
@@ -1586,7 +1603,7 @@ app.whenReady().then(async () => {
   )
   registerInvokeHandler('uninstaller:cancel-leftover-scan', (event, requestId: unknown) => {
     requireTrustedInvoke(event)
-    if (typeof requestId !== 'string') throw new Error('Kalıntı tarama isteği geçersiz.')
+    if (typeof requestId !== 'string') throw new Error(mt('Kalıntı tarama isteği geçersiz.'))
     leftoverScanCancellations.get(requestId)?.()
   })
   registerInvokeHandler(
@@ -1605,10 +1622,10 @@ app.whenReady().then(async () => {
   registerInvokeHandler('uninstaller:scan-orphans', async (event, requestId: unknown) => {
     const window = requireTrustedInvoke(event)
     if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 160) {
-      throw new Error('Yetim kalıntı tarama isteği geçersiz.')
+      throw new Error(mt('Yetim kalıntı tarama isteği geçersiz.'))
     }
     if (leftoverScanCancellations.has(requestId)) {
-      throw new Error('Bu kalıntı taraması zaten devam ediyor.')
+      throw new Error(mt('Bu kalıntı taraması zaten devam ediyor.'))
     }
     let cancelled = false
     leftoverScanCancellations.set(requestId, () => {
@@ -1634,7 +1651,7 @@ app.whenReady().then(async () => {
   })
   registerInvokeHandler('uninstaller:cancel-orphan-scan', (event, requestId: unknown) => {
     requireTrustedInvoke(event)
-    if (typeof requestId !== 'string') throw new Error('Yetim kalıntı tarama isteği geçersiz.')
+    if (typeof requestId !== 'string') throw new Error(mt('Yetim kalıntı tarama isteği geçersiz.'))
     leftoverScanCancellations.get(requestId)?.()
   })
   registerInvokeHandler('uninstaller:clean-orphans', (event, scanId: unknown, candidateIds: unknown) =>
@@ -1655,22 +1672,22 @@ app.whenReady().then(async () => {
   })
   registerInvokeHandler('migrator:choose-source-folder', async (event) => {
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
-      title: 'Taşınacak kaynak klasörü seçin',
+      title: mt('Taşınacak kaynak klasörü seçin'),
       properties: ['openDirectory']
     })
     return selection.canceled ? null : selection.filePaths[0] ?? null
   })
   registerInvokeHandler('migrator:choose-target-directory', async (event) => {
     const selection = await dialog.showOpenDialog(requireTrustedInvoke(event), {
-      title: 'Hedef sürücüdeki klasörü seçin',
+      title: mt('Hedef sürücüdeki klasörü seçin'),
       properties: ['openDirectory', 'createDirectory']
     })
     return selection.canceled ? null : selection.filePaths[0] ?? null
   })
   registerInvokeHandler('migrator:start', async (event, request: unknown) => {
     const window = requireTrustedInvoke(event)
-    if (getDiscansTestRoot()) throw new Error('Klasör taşıma test kipinde kullanılamaz.')
-    if (migrationRunning) throw new Error('Başka bir klasör taşıma işlemi devam ediyor.')
+    if (getDiscansTestRoot()) throw new Error(mt('Klasör taşıma test kipinde kullanılamaz.'))
+    if (migrationRunning) throw new Error(mt('Başka bir klasör taşıma işlemi devam ediyor.'))
     if (
       !request ||
       typeof request !== 'object' ||
@@ -1679,7 +1696,7 @@ app.whenReady().then(async () => {
       typeof request.sourcePath !== 'string' ||
       typeof request.targetDirectory !== 'string'
     ) {
-      throw new Error('Taşıma isteğinin kaynak veya hedef yolu geçersiz.')
+      throw new Error(mt('Taşıma isteğinin kaynak veya hedef yolu geçersiz.'))
     }
 
     const reportProgress = (progress: MigrationProgress) => {
@@ -1694,7 +1711,7 @@ app.whenReady().then(async () => {
     const recovery = await scanInterruptedMigrations(migrationRequest)
     if (recovery.hasBackup || recovery.hasStaging) {
       throw new Error(
-        'Bu klasör için yarıda kalmış staging veya backup bulundu. Taşıma başlamadan önce Kurtarımı çalıştırın.'
+        mt('Bu klasör için yarıda kalmış staging veya backup bulundu. Taşıma başlamadan önce Kurtarımı çalıştırın.')
       )
     }
     migrationRunning = true
@@ -1704,10 +1721,14 @@ app.whenReady().then(async () => {
       return await migrateDirectory(migrationRequest, reportProgress, async (details) => {
         const answer = await dialog.showMessageBox(window, {
           type: 'warning',
-          title: 'Klasörü taşı ve junction oluştur',
-          message: 'Taşıma işlemi başlatılsın mı?',
-          detail: `Kaynak: ${details.sourcePath}\nHedef: ${details.targetPath}\nBoyut: ${(details.totalBytes / (1024 ** 3)).toFixed(2)} GB\n\nDosyalar taşındıktan sonra doğrulanacak ve uygulamaların eski yolu güvenli biçimde kullanılmaya devam edecek. İşlem sırasında uygulamayı kapatmayın.`,
-          buttons: ['Taşıma İşlemini Başlat', 'Vazgeç'],
+          title: mt('Klasörü taşı ve junction oluştur'),
+          message: mt('Taşıma işlemi başlatılsın mı?'),
+          detail: mt('Kaynak: {source}\nHedef: {target}\nBoyut: {size} GB\n\nDosyalar taşındıktan sonra doğrulanacak ve uygulamaların eski yolu güvenli biçimde kullanılmaya devam edecek. İşlem sırasında uygulamayı kapatmayın.', {
+            source: details.sourcePath,
+            target: details.targetPath,
+            size: (details.totalBytes / (1024 ** 3)).toFixed(2)
+          }),
+          buttons: [mt('Taşıma İşlemini Başlat'), mt('Vazgeç')],
           defaultId: 1,
           cancelId: 1,
           noLink: true
@@ -1721,7 +1742,7 @@ app.whenReady().then(async () => {
           sourcePath: migrationRequest.sourcePath,
           targetPath: path.join(migrationRequest.targetDirectory, path.basename(migrationRequest.sourcePath)),
           movedBytes: 0,
-          warning: 'Taşıma durduruldu; staging temizlendi ve kaynak klasör korundu.'
+          warning: mt('Taşıma durduruldu; staging temizlendi ve kaynak klasör korundu.')
         }
       }
       throw error
@@ -1736,7 +1757,7 @@ app.whenReady().then(async () => {
   })
   registerInvokeHandler('migrator:recover', async (event, request: unknown) => {
     const window = requireTrustedInvoke(event)
-    if (getDiscansTestRoot()) throw new Error('Taşıma kurtarma test kipinde kullanılamaz.')
+    if (getDiscansTestRoot()) throw new Error(mt('Taşıma kurtarma test kipinde kullanılamaz.'))
     if (
       !request ||
       typeof request !== 'object' ||
@@ -1745,7 +1766,7 @@ app.whenReady().then(async () => {
       typeof request.sourcePath !== 'string' ||
       typeof request.targetDirectory !== 'string'
     ) {
-      throw new Error('Kurtarma isteğinin kaynak veya hedef yolu geçersiz.')
+      throw new Error(mt('Kurtarma isteğinin kaynak veya hedef yolu geçersiz.'))
     }
     const migrationRequest: MigrationRequest = {
       sourcePath: request.sourcePath,
@@ -1754,10 +1775,13 @@ app.whenReady().then(async () => {
     return await recoverInterruptedMigration(migrationRequest, async (details) => {
       const answer = await dialog.showMessageBox(window, {
         type: 'warning',
-        title: 'Kesintili taşıma kurtarması',
-        message: 'Backup ve staging öğeleri kurtarılsın mı?',
-        detail: `Kaynak: ${details.sourcePath}\nHedef: ${details.targetPath}\nBackup geri yüklenecek ve staging temizlenecek.`,
-        buttons: ['Güvenli Kurtarmayı Başlat', 'Vazgeç'],
+        title: mt('Kesintili taşıma kurtarması'),
+        message: mt('Backup ve staging öğeleri kurtarılsın mı?'),
+        detail: mt('Kaynak: {source}\nHedef: {target}\nBackup geri yüklenecek ve staging temizlenecek.', {
+          source: details.sourcePath,
+          target: details.targetPath
+        }),
+        buttons: [mt('Güvenli Kurtarmayı Başlat'), mt('Vazgeç')],
         defaultId: 1,
         cancelId: 1,
         noLink: true

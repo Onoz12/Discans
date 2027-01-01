@@ -22,6 +22,7 @@ import {
   clearQuarantineRecords,
   restoreQuarantineRecord
 } from './recycle-bin-service.ts'
+import { getMainLocale, setMainLocale } from './i18n.ts'
 
 test('parseRecycleBinSize accepts only finite non-negative byte counts', () => {
   assert.equal(parseRecycleBinSize('123456\r\n'), 123456)
@@ -105,16 +106,24 @@ test('DISCANS_TEST_ROOT rejects quarantine targets outside the test directory', 
   const outsideRoot = await mkdtemp(path.join(os.tmpdir(), 'discans-quarantine-outside-'))
   const outsideFile = path.join(outsideRoot, 'keep-me.txt')
   const previousTestRoot = process.env.DISCANS_TEST_ROOT
+  const previousLocale = getMainLocale()
   process.env.DISCANS_TEST_ROOT = root
 
   try {
+    setMainLocale('en')
     await writeFile(outsideFile, 'must remain untouched')
+    await assert.rejects(
+      quarantineItems([{ path: outsideFile, type: 'file' }]),
+      /outside DISCANS_TEST_ROOT/
+    )
+    setMainLocale('tr')
     await assert.rejects(
       quarantineItems([{ path: outsideFile, type: 'file' }]),
       /DISCANS_TEST_ROOT dışında/
     )
     assert.equal(await readFile(outsideFile, 'utf8'), 'must remain untouched')
   } finally {
+    setMainLocale(previousLocale)
     if (previousTestRoot === undefined) delete process.env.DISCANS_TEST_ROOT
     else process.env.DISCANS_TEST_ROOT = previousTestRoot
     await rm(root, { recursive: true, force: true })
@@ -342,22 +351,28 @@ test('restore refuses relative and parent-traversal original paths from a record
 })
 
 test('restore refuses to write through a symlink or junction parent folder', async () => {
+  const previousLocale = getMainLocale()
   let linkTarget = ''
-  await withTamperedRecord(
-    'discans-restore-link-',
-    (root) => path.join(root, 'link', 'restore-me.txt'),
-    async ({ root, recordId, quarantinePath, options }) => {
-      linkTarget = path.join(root, 'real-target')
-      await mkdir(linkTarget, { recursive: true })
-      await symlink(linkTarget, path.join(root, 'link'), 'junction')
-      const restored = await restoreQuarantineRecord(recordId, options)
-      assert.equal(restored.restoredCount, 0)
-      assert.equal(restored.failures.length, 1)
-      assert.match(restored.failures[0].message, /bağlantı/)
-      assert.equal((await readFile(quarantinePath, 'utf8')).length > 0, true)
-      await assert.rejects(stat(path.join(linkTarget, 'restore-me.txt')))
-    }
-  )
+  try {
+    setMainLocale('en')
+    await withTamperedRecord(
+      'discans-restore-link-',
+      (root) => path.join(root, 'link', 'restore-me.txt'),
+      async ({ root, recordId, quarantinePath, options }) => {
+        linkTarget = path.join(root, 'real-target')
+        await mkdir(linkTarget, { recursive: true })
+        await symlink(linkTarget, path.join(root, 'link'), 'junction')
+        const restored = await restoreQuarantineRecord(recordId, options)
+        assert.equal(restored.restoredCount, 0)
+        assert.equal(restored.failures.length, 1)
+        assert.match(restored.failures[0].message, /symlink\/junction/i)
+        assert.equal((await readFile(quarantinePath, 'utf8')).length > 0, true)
+        await assert.rejects(stat(path.join(linkTarget, 'restore-me.txt')))
+      }
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test(
@@ -365,20 +380,23 @@ test(
   { skip: process.platform !== 'win32' },
   async () => {
     const previousSystemRoot = process.env.SystemRoot
+    const previousLocale = getMainLocale()
     await withTamperedRecord(
       'discans-restore-protected-',
       (root) => path.join(root, 'fake-windows', 'System32', 'restore-me.txt'),
       async ({ root, recordId, quarantinePath, options }) => {
         // SystemRoot points into the temp folder so a broken guard can never touch the real C:\Windows.
         process.env.SystemRoot = path.join(root, 'fake-windows')
+        setMainLocale('en')
         try {
           const restored = await restoreQuarantineRecord(recordId, options)
           assert.equal(restored.restoredCount, 0)
           assert.equal(restored.failures.length, 1)
-          assert.match(restored.failures[0].message, /Korunan/)
+          assert.match(restored.failures[0].message, /protected location/i)
           assert.equal((await readFile(quarantinePath, 'utf8')).length > 0, true)
           await assert.rejects(stat(path.join(root, 'fake-windows', 'System32', 'restore-me.txt')))
         } finally {
+          setMainLocale(previousLocale)
           if (previousSystemRoot === undefined) delete process.env.SystemRoot
           else process.env.SystemRoot = previousSystemRoot
         }

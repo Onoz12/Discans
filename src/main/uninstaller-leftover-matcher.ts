@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { CandidateConfidence, InstalledApplication } from '../shared/uninstaller'
+import { mt } from './i18n.ts'
 
 type ApplicationIdentity = Pick<InstalledApplication, 'name' | 'publisher' | 'installLocation'>
 
@@ -107,7 +108,7 @@ function getApplicationTerms(application: ApplicationIdentity): Array<{
     term: string
     confidence: DirectoryMatch['confidence']
     rule: string
-  }> = [{ term: application.name, confidence: 'high', rule: 'Uygulama adıyla tam eşleşme' }]
+  }> = [{ term: application.name, confidence: 'high', rule: mt('Uygulama adıyla tam eşleşme') }]
 
   const installFolder = application.installLocation
     ? path.win32.basename(application.installLocation.replace(/[\\/]+$/, ''))
@@ -116,14 +117,14 @@ function getApplicationTerms(application: ApplicationIdentity): Array<{
     terms.push({
       term: installFolder,
       confidence: 'medium',
-      rule: 'Kurulum klasörü adıyla tam eşleşme'
+      rule: mt('Kurulum klasörü adıyla tam eşleşme')
     })
   }
   if (application.publisher) {
     terms.push({
       term: `${application.publisher} ${application.name}`,
       confidence: 'medium',
-      rule: 'Yayıncı ve ürün adıyla tam eşleşme'
+      rule: mt('Yayıncı ve ürün adıyla tam eşleşme')
     })
   }
   return terms

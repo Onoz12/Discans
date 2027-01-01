@@ -1650,7 +1650,11 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
           ? { kind: 'scan-item' as const, path: item.path, scanId }
           : null
       if (!target) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
-      const result = await window.diskStorageAnalyzer?.removeCategoryItem(target)
+      const result = await window.diskStorageAnalyzer?.removeCategoryItem(
+        target,
+        'choose',
+        getNativeContextMenuLabels()
+      )
       if (!result) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
       if (result.status === 'cancelled') return
       if (result.status === 'quarantined') announceQuarantineChanged()

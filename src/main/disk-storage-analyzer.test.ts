@@ -21,6 +21,7 @@ import {
 import type { InstalledApplication } from '../shared/uninstaller.ts'
 import { classifyInstalledSoftware } from './uninstaller-registry.ts'
 import { classifyStorageInWorker } from './storage-classification.ts'
+import { getMainLocale, setMainLocale } from './i18n.ts'
 
 test('permission and disappearing-entry errors are skipped during traversal', () => {
   for (const code of ['EPERM', 'EACCES', 'ENOENT', 'ENOTDIR', 'EBUSY', 'EINVAL']) {
@@ -135,13 +136,21 @@ test('scanDiskStorage applies configured depth, hidden-entry and exclusion optio
 
 test('scanDiskStorage supports cancel and pause controls', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'discans-scan-controls-'))
+  const previousLocale = getMainLocale()
   try {
     await writeFile(path.join(root, 'file.txt'), 'content')
 
+    setMainLocale('en')
+    await assert.rejects(
+      scanDiskStorage(root, undefined, { isCancelled: () => true }),
+      /stopped by the user/
+    )
+    setMainLocale('tr')
     await assert.rejects(
       scanDiskStorage(root, undefined, { isCancelled: () => true }),
       /kullanıcı tarafından durduruldu/
     )
+    setMainLocale(previousLocale)
 
     let resume = false
     let resumeSeen = false
@@ -165,6 +174,7 @@ test('scanDiskStorage supports cancel and pause controls', async () => {
     const result = await resultPromise
     assert.equal(result.fileCount, 1)
   } finally {
+    setMainLocale(previousLocale)
     await rm(root, { recursive: true, force: true })
   }
 })

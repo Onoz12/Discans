@@ -1,5 +1,6 @@
 import type { DiskStorageScanSummary, DiskStorageResult } from '../../shared/disk-storage-analyzer'
 import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
+import { t } from './i18n'
 
 export interface CachedDiskSnapshot {
   result: DiskStorageResult
@@ -18,7 +19,7 @@ const DATABASE_VERSION = 1
 function openCacheDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB bu ortamda kullanılamıyor.'))
+      reject(new Error(t('IndexedDB bu ortamda kullanılamıyor.')))
       return
     }
 
@@ -27,8 +28,8 @@ function openCacheDatabase(): Promise<IDBDatabase> {
       request.result.createObjectStore(OBJECT_STORE_NAME)
     }
     request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error('Tarama önbelleği açılamadı.'))
-    request.onblocked = () => reject(new Error('Tarama önbelleği başka bir bağlantı tarafından kilitlendi.'))
+    request.onerror = () => reject(request.error ?? new Error(t('Tarama önbelleği açılamadı.')))
+    request.onblocked = () => reject(new Error(t('Tarama önbelleği başka bir bağlantı tarafından kilitlendi.')))
   })
 }
 
@@ -39,9 +40,9 @@ export async function loadDiskStorageSnapshot(key: string): Promise<CachedDiskSn
       const transaction = database.transaction(OBJECT_STORE_NAME, 'readonly')
       const request = transaction.objectStore(OBJECT_STORE_NAME).get(key)
       request.onsuccess = () => resolve((request.result as CachedDiskSnapshot | undefined) ?? null)
-      request.onerror = () => reject(request.error ?? new Error('Tarama önbelleği okunamadı.'))
+      request.onerror = () => reject(request.error ?? new Error(t('Tarama önbelleği okunamadı.')))
       transaction.onabort = () =>
-        reject(transaction.error ?? new Error('Tarama önbelleği okuma işlemi iptal edildi.'))
+        reject(transaction.error ?? new Error(t('Tarama önbelleği okuma işlemi iptal edildi.')))
     })
   } finally {
     database.close()
@@ -59,9 +60,9 @@ export async function saveDiskStorageSnapshot(
       transaction.objectStore(OBJECT_STORE_NAME).put(snapshot, key)
       transaction.oncomplete = () => resolve()
       transaction.onerror = () =>
-        reject(transaction.error ?? new Error('Tarama önbelleği kaydedilemedi.'))
+        reject(transaction.error ?? new Error(t('Tarama önbelleği kaydedilemedi.')))
       transaction.onabort = () =>
-        reject(transaction.error ?? new Error('Tarama önbelleği kaydetme işlemi iptal edildi.'))
+        reject(transaction.error ?? new Error(t('Tarama önbelleği kaydetme işlemi iptal edildi.')))
     })
   } finally {
     database.close()
@@ -76,15 +77,15 @@ export async function clearDiskStorageCache(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const transaction = database?.transaction(OBJECT_STORE_NAME, 'readwrite')
       if (!transaction) {
-        reject(new Error('Tarama önbelleği temizleme işlemi başlatılamadı.'))
+        reject(new Error(t('Tarama önbelleği temizleme işlemi başlatılamadı.')))
         return
       }
       transaction.objectStore(OBJECT_STORE_NAME).clear()
       transaction.oncomplete = () => resolve()
       transaction.onerror = () =>
-        reject(transaction.error ?? new Error('Tarama önbelleği temizlenemedi.'))
+        reject(transaction.error ?? new Error(t('Tarama önbelleği temizlenemedi.')))
       transaction.onabort = () =>
-        reject(transaction.error ?? new Error('Tarama önbelleği temizleme işlemi iptal edildi.'))
+        reject(transaction.error ?? new Error(t('Tarama önbelleği temizleme işlemi iptal edildi.')))
     })
   } catch (error) {
     databaseError = error

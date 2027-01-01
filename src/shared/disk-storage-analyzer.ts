@@ -454,7 +454,7 @@ export function classifyStorageInventory(
         sizeBytes: node.sizeBytes,
         allocatedSizeBytes: node.allocatedSizeBytes,
         confidence: 'medium',
-        reason: 'Kurulu uygulama kaydıyla eşleşmedi; 1 GB üzerindeki tanınmayan klasör.'
+        reason: 'Did not match any installed application; unrecognized folder over 1 GB.'
       })
       continue
     }

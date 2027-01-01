@@ -174,78 +174,157 @@ const IDENTICAL_BY_DESIGN = new Set([
   '{count} min'
 ])
 
+const MAIN_IDENTICAL_BY_DESIGN = new Set([
+  '{paths}\n\n{modeDetail}',
+  'Windows Startup folder',
+  'Windows SOFTWARE registry keys'
+])
+
 function getPlaceholders(value: string): string[] {
   return [...value.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1]).sort()
 }
 
+async function findUsedMainTranslationKeys(): Promise<Set<string>> {
+  const sourceRoot = path.resolve('src/main')
+  const usedKeys = new Set<string>()
+  for (const filePath of await findTranslationSourceFiles(sourceRoot)) {
+    if (filePath.endsWith('.test.ts') || path.basename(filePath) === 'i18n.ts') continue
+    const source = ts.createSourceFile(
+      filePath,
+      await readFile(filePath, 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS
+    )
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'mt'
+      ) {
+        const key = node.arguments[0]
+        if (key && (ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key))) {
+          usedKeys.add(key.text)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+  }
+  return usedKeys
+}
+
+function validateCatalogSet(
+  label: string,
+  catalogs: Record<string, Catalog>,
+  usedKeys: Set<string>,
+  identicalByDesign: Set<string>,
+  errors: string[],
+  warnings: string[]
+): number {
+  const tr = catalogs.tr ?? {}
+  const referenceKeys = new Set(Object.keys(tr))
+
+  for (const key of [...usedKeys].filter((usedKey) => !referenceKeys.has(usedKey)).sort()) {
+    errors.push(`${label} tr: missing reference key "${key}"`)
+  }
+  for (const key of [...referenceKeys].filter((referenceKey) => !usedKeys.has(referenceKey)).sort()) {
+    errors.push(`${label} tr: unused reference key "${key}"`)
+  }
+
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const keys = new Set(Object.keys(catalog))
+    const missing = [...referenceKeys].filter((key) => !keys.has(key)).sort()
+    const extra = [...keys].filter((key) => !referenceKeys.has(key)).sort()
+    const empty = [...keys]
+      .filter((key) => typeof catalog[key] !== 'string' || !catalog[key].trim())
+      .sort()
+    const placeholderMismatches = [...referenceKeys]
+      .filter((key) => keys.has(key) && typeof catalog[key] === 'string')
+      .filter((key) => {
+        const expected = getPlaceholders(tr[key])
+        const actual = getPlaceholders(catalog[key])
+        return (
+          expected.length !== actual.length ||
+          expected.some((placeholder, index) => placeholder !== actual[index])
+        )
+      })
+      .sort()
+    const possiblyUntranslated =
+      locale === 'tr'
+        ? []
+        : [...referenceKeys]
+            .filter((key) => typeof catalog[key] === 'string' && catalog[key].trim())
+            .filter(
+              (key) =>
+                catalog[key] === tr[key] ||
+                (locale !== 'en' && catalog[key] === catalogs.en[key])
+            )
+            .filter((key) => !identicalByDesign.has(catalog[key]))
+            .sort()
+
+    console.log(
+      `[${label}] ${locale}: ${missing.length} missing, ${extra.length} extra, ` +
+        `${placeholderMismatches.length} placeholder mismatch(es), ${empty.length} empty, ` +
+        `${possiblyUntranslated.length} possibly untranslated.`
+    )
+    if (missing.length > 0) errors.push(`[${label}] ${locale}: missing keys:\n  ${missing.join('\n  ')}`)
+    if (extra.length > 0) errors.push(`[${label}] ${locale}: extra keys:\n  ${extra.join('\n  ')}`)
+    if (empty.length > 0) errors.push(`[${label}] ${locale}: empty values:\n  ${empty.join('\n  ')}`)
+    if (placeholderMismatches.length > 0) {
+      errors.push(`[${label}] ${locale}: placeholder mismatches:\n  ${placeholderMismatches.join('\n  ')}`)
+    }
+    if (possiblyUntranslated.length > 0) {
+      warnings.push(
+        `[${label}] ${locale}: possibly untranslated values:\n  ${possiblyUntranslated.join('\n  ')}`
+      )
+    }
+  }
+  return referenceKeys.size
+}
+
 const sourceRoot = path.resolve('src/renderer/src/i18n')
-const [referenceCatalog, localeCatalogs] = await Promise.all([
-  readCatalog(path.join(sourceRoot, 'tr.ts'), ['tr']),
-  readCatalog(path.join(sourceRoot, 'index.ts'), ['en', 'de', 'es', 'fr', 'ru'])
-])
-const tr = referenceCatalog.tr ?? {}
-const catalogs: Record<string, Catalog> = { tr, ...localeCatalogs }
-const referenceKeys = new Set(Object.keys(tr))
-const usedKeys = await findUsedTranslationKeys()
+const [referenceCatalog, localeCatalogs, mainCatalogMap, usedKeys, usedMainKeys] =
+  await Promise.all([
+    readCatalog(path.join(sourceRoot, 'tr.ts'), ['tr']),
+    readCatalog(path.join(sourceRoot, 'index.ts'), ['en', 'de', 'es', 'fr', 'ru']),
+    readCatalog(path.resolve('src/main/i18n.ts'), ['tr', 'en', 'de', 'es', 'fr', 'ru']),
+    findUsedTranslationKeys(),
+    findUsedMainTranslationKeys()
+  ])
+const catalogs: Record<string, Catalog> = { tr: referenceCatalog.tr ?? {}, ...localeCatalogs }
 const errors: string[] = []
 const warnings: string[] = []
 
-for (const key of [...usedKeys].filter((usedKey) => !referenceKeys.has(usedKey)).sort()) {
-  errors.push(`tr: missing reference key "${key}"`)
-}
-for (const key of [...referenceKeys].filter((referenceKey) => !usedKeys.has(referenceKey)).sort()) {
-  errors.push(`tr: unused reference key "${key}"`)
-}
-
-for (const [locale, catalog] of Object.entries(catalogs)) {
-  const keys = new Set(Object.keys(catalog))
-  const missing = [...referenceKeys].filter((key) => !keys.has(key)).sort()
-  const extra = [...keys].filter((key) => !referenceKeys.has(key)).sort()
-  const empty = [...keys].filter((key) => typeof catalog[key] !== 'string' || !catalog[key].trim()).sort()
-  const placeholderMismatches = [...referenceKeys]
-    .filter((key) => keys.has(key) && typeof catalog[key] === 'string')
-    .filter((key) => {
-      const expected = getPlaceholders(tr[key])
-      const actual = getPlaceholders(catalog[key])
-      return expected.length !== actual.length || expected.some((placeholder, index) => placeholder !== actual[index])
-    })
-    .sort()
-  const possiblyUntranslated =
-    locale === 'tr'
-      ? []
-      : [...referenceKeys]
-          .filter((key) => typeof catalog[key] === 'string' && catalog[key].trim())
-          .filter((key) => catalog[key] === tr[key] || (locale !== 'en' && catalog[key] === catalogs.en[key]))
-          .filter((key) => !IDENTICAL_BY_DESIGN.has(catalog[key]))
-          .sort()
-
-  console.log(
-    `${locale}: ${missing.length} missing, ${extra.length} extra, ` +
-      `${placeholderMismatches.length} placeholder mismatch(es), ${empty.length} empty, ` +
-      `${possiblyUntranslated.length} possibly untranslated.`
-  )
-  if (missing.length > 0) errors.push(`${locale}: missing keys:\n  ${missing.join('\n  ')}`)
-  if (extra.length > 0) errors.push(`${locale}: extra keys:\n  ${extra.join('\n  ')}`)
-  if (empty.length > 0) errors.push(`${locale}: empty values:\n  ${empty.join('\n  ')}`)
-  if (placeholderMismatches.length > 0) {
-    errors.push(`${locale}: placeholder mismatches:\n  ${placeholderMismatches.join('\n  ')}`)
-  }
-
-  if (possiblyUntranslated.length > 0) {
-    warnings.push(`${locale}: possibly untranslated values:\n  ${possiblyUntranslated.join('\n  ')}`)
-  }
-}
+const rendererCount = validateCatalogSet(
+  'renderer',
+  catalogs,
+  usedKeys,
+  IDENTICAL_BY_DESIGN,
+  errors,
+  warnings
+)
+const mainCount = validateCatalogSet(
+  'main',
+  mainCatalogMap,
+  usedMainKeys,
+  MAIN_IDENTICAL_BY_DESIGN,
+  errors,
+  warnings
+)
 
 for (const message of errors) console.error(`ERROR ${message}`)
 for (const message of warnings) console.warn(`WARN ${message}`)
 
 for (const message of warnings) {
-  errors.push(message.replace(/^[^:]+: possibly untranslated values:/, 'WARN'))
+  errors.push(message.replace(/^(\[[^\]]+\] [^:]+): possibly untranslated values:/, 'WARN $1:'))
 }
 
 if (errors.length > 0) {
   console.error(`i18n check failed with ${errors.length} error group(s).`)
   process.exitCode = 1
 } else {
-  console.log(`i18n check passed for ${referenceKeys.size} reference keys and ${Object.keys(catalogs).length} locales.`)
+  console.log(
+    `i18n check passed for ${rendererCount} renderer key(s), ${mainCount} main key(s), and ${Object.keys(catalogs).length} locales.`
+  )
 }

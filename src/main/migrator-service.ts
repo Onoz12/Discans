@@ -16,6 +16,7 @@ import path from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { MigrationProgress, MigrationRequest, MigrationResult } from '../shared/migrator'
+import { getMainIntlLocale, mt } from './i18n.ts'
 
 interface MigrationEntry {
   relativePath: string
@@ -37,7 +38,7 @@ export interface MigrationControls {
 
 export class MigrationCancelledError extends Error {
   constructor() {
-    super('Taşıma işlemi kullanıcı tarafından durduruldu.')
+    super(mt('Taşıma işlemi kullanıcı tarafından durduruldu.'))
     this.name = 'MigrationCancelledError'
   }
 }
@@ -65,7 +66,7 @@ export function validateMigrationPaths(
   platform: NodeJS.Platform = process.platform
 ): { sourcePath: string; targetDirectory: string; targetPath: string } {
   if (platform !== 'win32') {
-    throw new Error('Sürücü taşıma ve Directory Junction şu anda yalnızca Windows üzerinde destekleniyor.')
+    throw new Error(mt('Sürücü taşıma ve Directory Junction şu anda yalnızca Windows üzerinde destekleniyor.'))
   }
   if (
     typeof sourcePath !== 'string' ||
@@ -73,10 +74,10 @@ export function validateMigrationPaths(
     !sourcePath.trim() ||
     !targetDirectory.trim()
   ) {
-    throw new Error('Kaynak klasör ve hedef konum seçilmelidir.')
+    throw new Error(mt('Kaynak klasör ve hedef konum seçilmelidir.'))
   }
   if (!path.win32.isAbsolute(sourcePath) || !path.win32.isAbsolute(targetDirectory)) {
-    throw new Error('Kaynak ve hedef yolları mutlak klasör yolları olmalıdır.')
+    throw new Error(mt('Kaynak ve hedef yolları mutlak klasör yolları olmalıdır.'))
   }
 
   const normalizedSource = path.win32.resolve(sourcePath)
@@ -88,10 +89,10 @@ export function validateMigrationPaths(
     !/^[a-z]:\\$/i.test(sourceRoot) ||
     !/^[a-z]:\\$/i.test(targetRoot)
   ) {
-    throw new Error('Kaynak ve hedef, sürücü kökü değil geçerli bir yerel sürücü klasörü olmalıdır.')
+    throw new Error(mt('Kaynak ve hedef, sürücü kökü değil geçerli bir yerel sürücü klasörü olmalıdır.'))
   }
   if (sourceRoot.toLocaleLowerCase('en-US') === targetRoot.toLocaleLowerCase('en-US')) {
-    throw new Error('Hedef sürücü kaynak sürücüden farklı olmalıdır.')
+    throw new Error(mt('Hedef sürücü kaynak sürücüden farklı olmalıdır.'))
   }
 
   const targetPath = path.win32.join(normalizedTargetDirectory, path.win32.basename(normalizedSource))
@@ -100,7 +101,7 @@ export function validateMigrationPaths(
     isWithinRoot(normalizedSource, targetPath) ||
     isWithinRoot(targetPath, normalizedSource)
   ) {
-    throw new Error('Kaynak ve hedef klasörler birbiriyle çakışamaz.')
+    throw new Error(mt('Kaynak ve hedef klasörler birbiriyle çakışamaz.'))
   }
   return {
     sourcePath: normalizedSource,
@@ -123,13 +124,17 @@ async function collectMigrationEntries(root: string): Promise<{
     const items = await readdir(directory, { withFileTypes: true })
     for (const item of items) {
       if (item.isSymbolicLink()) {
-        throw new Error(`Junction veya sembolik bağlantı içeren klasör taşınamaz: ${path.join(directory, item.name)}`)
+        throw new Error(
+          mt('Junction veya sembolik bağlantı içeren klasör taşınamaz: {path}', {
+            path: path.join(directory, item.name)
+          })
+        )
       }
 
       const absolutePath = path.join(directory, item.name)
       const info = await lstat(absolutePath)
       if (info.isSymbolicLink()) {
-        throw new Error(`Tarama sırasında bağlantı tespit edildi: ${absolutePath}`)
+        throw new Error(mt('Tarama sırasında bağlantı tespit edildi: {path}', { path: absolutePath }))
       }
       if (info.isDirectory()) {
         entries.push({
@@ -148,7 +153,7 @@ async function collectMigrationEntries(root: string): Promise<{
         })
         totalBytes += info.size
       } else {
-        throw new Error(`Desteklenmeyen dosya türü bulundu: ${absolutePath}`)
+        throw new Error(mt('Desteklenmeyen dosya türü bulundu: {path}', { path: absolutePath }))
       }
     }
   }
@@ -180,21 +185,21 @@ function hasSameInventory(
 
 function getMigrationErrorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error) {
-    if (error.code === 'ENOSPC') return 'Hedef sürücüde yeterli boş alan kalmadı.'
+    if (error.code === 'ENOSPC') return mt('Hedef sürücüde yeterli boş alan kalmadı.')
     if (error.code === 'EACCES' || error.code === 'EPERM') {
-      return 'Kaynak veya hedef konum için erişim izni yetersiz.'
+      return mt('Kaynak veya hedef konum için erişim izni yetersiz.')
     }
     if (error.code === 'EEXIST') {
-      return 'Hedef klasör taşıma sırasında başka bir işlem tarafından oluşturuldu.'
+      return mt('Hedef klasör taşıma sırasında başka bir işlem tarafından oluşturuldu.')
     }
     if (error.code === 'EBUSY') {
-      return 'Dosya veya klasör kullanımda. İlgili uygulamaları kapatıp tekrar deneyin.'
+      return mt('Dosya veya klasör kullanımda. İlgili uygulamaları kapatıp tekrar deneyin.')
     }
     if (error.code === 'EXDEV') {
-      return 'Sürücüler arası işlem beklenmedik biçimde başarısız oldu.'
+      return mt('Sürücüler arası işlem beklenmedik biçimde başarısız oldu.')
     }
   }
-  return error instanceof Error ? error.message : 'Taşıma sırasında beklenmeyen hata.'
+  return error instanceof Error ? error.message : mt('Taşıma sırasında beklenmeyen hata.')
 }
 
 async function copyAndVerifyFile(
@@ -210,7 +215,7 @@ async function copyAndVerifyFile(
     sourceBefore.size !== expected.sizeBytes ||
     sourceBefore.mtimeMs !== expected.modifiedAt
   ) {
-    throw new Error(`Kaynak dosya taramadan sonra değişti: ${sourcePath}`)
+    throw new Error(mt('Kaynak dosya taramadan sonra değişti: {path}', { path: sourcePath }))
   }
 
   const hash = createHash('sha256')
@@ -233,7 +238,7 @@ async function copyAndVerifyFile(
     sourceAfter.mtimeMs !== expected.modifiedAt ||
     targetInfo.size !== expected.sizeBytes
   ) {
-    throw new Error(`Dosya kopyalama doğrulaması başarısız: ${sourcePath}`)
+    throw new Error(mt('Dosya kopyalama doğrulaması başarısız: {path}', { path: sourcePath }))
   }
 
   const expectedHash = hash.digest('hex')
@@ -245,7 +250,7 @@ async function copyAndVerifyFile(
     stream.once('end', () => resolve(hasher.digest('hex')))
   })
   if (targetHash !== expectedHash) {
-    throw new Error(`Kopyalanan dosyanın SHA-256 doğrulaması başarısız: ${sourcePath}`)
+    throw new Error(mt('Kopyalanan dosyanın SHA-256 doğrulaması başarısız: {path}', { path: sourcePath }))
   }
   await utimes(targetPath, new Date(), new Date(expected.modifiedAt))
 }
@@ -267,13 +272,13 @@ function validateMigrationPathsForRuntime(
     !path.isAbsolute(sourcePath) ||
     !path.isAbsolute(targetDirectory)
   ) {
-    throw new Error('Kaynak ve hedef yolları mutlak klasör yolları olmalıdır.')
+    throw new Error(mt('Kaynak ve hedef yolları mutlak klasör yolları olmalıdır.'))
   }
 
   const normalizedSource = path.resolve(sourcePath)
   const normalizedTargetDirectory = path.resolve(targetDirectory)
   if (normalizedSource === path.parse(normalizedSource).root) {
-    throw new Error('Kaynak ve hedef, sürücü kökü değil geçerli bir yerel sürücü klasörü olmalıdır.')
+    throw new Error(mt('Kaynak ve hedef, sürücü kökü değil geçerli bir yerel sürücü klasörü olmalıdır.'))
   }
 
   const targetPath = path.join(normalizedTargetDirectory, path.basename(normalizedSource))
@@ -282,7 +287,7 @@ function validateMigrationPathsForRuntime(
     isWithinRoot(normalizedSource, targetPath) ||
     isWithinRoot(targetPath, normalizedSource)
   ) {
-    throw new Error('Kaynak ve hedef klasörler birbiriyle çakışamaz.')
+    throw new Error(mt('Kaynak ve hedef klasörler birbiriyle çakışamaz.'))
   }
   return { sourcePath: normalizedSource, targetDirectory: normalizedTargetDirectory, targetPath }
 }
@@ -297,7 +302,7 @@ export async function migrateDirectory(
     symlink(targetPath, sourcePath, 'junction')
 ): Promise<MigrationResult> {
   if (platform !== 'win32') {
-    throw new Error('Sürücü taşıma ve Directory Junction şu anda yalnızca Windows üzerinde destekleniyor.')
+    throw new Error(mt('Sürücü taşıma ve Directory Junction şu anda yalnızca Windows üzerinde destekleniyor.'))
   }
 
   reportProgress({
@@ -306,7 +311,7 @@ export async function migrateDirectory(
     copiedBytes: 0,
     totalBytes: 0,
     currentPath: request.sourcePath,
-    message: 'Kaynak ve hedef doğrulanıyor…'
+    message: mt('Kaynak ve hedef doğrulanıyor…')
   })
 
   const initialPaths = validateMigrationPathsForRuntime(
@@ -316,31 +321,31 @@ export async function migrateDirectory(
   )
   const sourceInfo = await lstat(initialPaths.sourcePath)
   if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) {
-    throw new Error('Kaynak yolu junction olmayan gerçek bir klasör olmalıdır.')
+    throw new Error(mt('Kaynak yolu junction olmayan gerçek bir klasör olmalıdır.'))
   }
   const sourcePath = await realpath(initialPaths.sourcePath)
   if (sourcePath.toLocaleLowerCase('en-US') !== initialPaths.sourcePath.toLocaleLowerCase('en-US')) {
-    throw new Error('Kaynak klasör bir junction veya sembolik bağlantı üzerinden seçilmiş.')
+    throw new Error(mt('Kaynak klasör bir junction veya sembolik bağlantı üzerinden seçilmiş.'))
   }
 
   const targetDirectoryInfo = await lstat(initialPaths.targetDirectory)
   if (!targetDirectoryInfo.isDirectory() || targetDirectoryInfo.isSymbolicLink()) {
-    throw new Error('Hedef konum erişilebilir, gerçek bir klasör olmalıdır.')
+    throw new Error(mt('Hedef konum erişilebilir, gerçek bir klasör olmalıdır.'))
   }
   const targetDirectory = await realpath(initialPaths.targetDirectory)
   const paths = validateMigrationPathsForRuntime(sourcePath, targetDirectory, platform)
   const sourceParent = path.dirname(sourcePath)
   const sourceParentInfo = await lstat(sourceParent)
   if (!sourceParentInfo.isDirectory() || sourceParentInfo.isSymbolicLink()) {
-    throw new Error('Kaynak klasörün üst dizini güvenli şekilde doğrulanamadı.')
+    throw new Error(mt('Kaynak klasörün üst dizini güvenli şekilde doğrulanamadı.'))
   }
   if (await realpath(sourceParent) !== sourceParent) {
-    throw new Error('Kaynak klasörün üst dizini bir bağlantı üzerinden seçilmiş.')
+    throw new Error(mt('Kaynak klasörün üst dizini bir bağlantı üzerinden seçilmiş.'))
   }
 
   try {
     await lstat(paths.targetPath)
-    throw new Error(`Hedefte aynı adlı klasör zaten var: ${paths.targetPath}`)
+    throw new Error(mt('Hedefte aynı adlı klasör zaten var: {path}', { path: paths.targetPath }))
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       // The target path is clear.
@@ -354,9 +359,10 @@ export async function migrateDirectory(
   const freeBytes = Number(targetFileSystem.bavail) * Number(targetFileSystem.bsize)
   if (!Number.isFinite(freeBytes) || freeBytes < totalBytes) {
     throw new Error(
-      `Hedef sürücüde yeterli alan yok. Gerekli: ${formatBytes(totalBytes)}, kullanılabilir: ${formatBytes(
-        Number.isFinite(freeBytes) ? freeBytes : 0
-      )}.`
+      mt('Hedef sürücüde yeterli alan yok. Gerekli: {required}, kullanılabilir: {available}.', {
+        required: formatBytes(totalBytes),
+        available: formatBytes(Number.isFinite(freeBytes) ? freeBytes : 0)
+      })
     )
   }
 
@@ -366,7 +372,10 @@ export async function migrateDirectory(
     copiedBytes: 0,
     totalBytes,
     currentPath: sourcePath,
-    message: `${entries.length.toLocaleString('tr-TR')} öğe, ${formatBytes(totalBytes)} doğrulandı.`
+    message: mt('{count} öğe, {size} doğrulandı.', {
+      count: entries.length.toLocaleString(getMainIntlLocale()),
+      size: formatBytes(totalBytes)
+    })
   })
 
   if (!(await confirm({ sourcePath, targetPath: paths.targetPath, totalBytes }))) {
@@ -424,7 +433,7 @@ export async function migrateDirectory(
             copiedBytes,
             totalBytes,
             currentPath: sourceFile,
-            message: `Kopyalanıyor: ${path.basename(sourceFile)}`
+            message: mt('Kopyalanıyor: {name}', { name: path.basename(sourceFile) })
           })
         }
       })
@@ -442,7 +451,7 @@ export async function migrateDirectory(
       copiedBytes,
       totalBytes,
       currentPath: stagingPath,
-      message: 'Kopya doğrulandı. Junction hazırlanıyor…'
+      message: mt('Kopya doğrulandı. Junction hazırlanıyor…')
     })
 
     const stagedInventory = await collectMigrationEntries(stagingPath)
@@ -450,7 +459,7 @@ export async function migrateDirectory(
       stagedInventory.totalBytes !== totalBytes ||
       !hasSameInventory(entries, stagedInventory.entries, { roundModifiedAtToSeconds: true })
     ) {
-      throw new Error('Hedef kopya kaynak klasörle aynı değil; kaynak korunarak işlem durduruldu.')
+      throw new Error(mt('Hedef kopya kaynak klasörle aynı değil; kaynak korunarak işlem durduruldu.'))
     }
     const currentSourceInventory = await collectMigrationEntries(sourcePath)
     if (
@@ -458,7 +467,7 @@ export async function migrateDirectory(
       !hasSameInventory(entries, currentSourceInventory.entries)
     ) {
       throw new Error(
-        'Kaynak klasör kopyalama sırasında değişti. Kaynak korunarak işlem durduruldu; yeniden tarayıp deneyin.'
+        mt('Kaynak klasör kopyalama sırasında değişti. Kaynak korunarak işlem durduruldu; yeniden tarayıp deneyin.')
       )
     }
 
@@ -468,7 +477,7 @@ export async function migrateDirectory(
       copiedBytes,
       totalBytes,
       currentPath: sourcePath,
-      message: 'Kaynak klasör korunarak Directory Junction oluşturuluyor…'
+      message: mt('Kaynak klasör korunarak Directory Junction oluşturuluyor…')
     })
     checkCancellation()
     await rename(sourcePath, backupPath)
@@ -481,7 +490,7 @@ export async function migrateDirectory(
       junctionCreated = true
       const resolvedJunctionTarget = await realpath(sourcePath)
       if (resolvedJunctionTarget.toLocaleLowerCase('en-US') !== paths.targetPath.toLocaleLowerCase('en-US')) {
-        throw new Error('Oluşturulan junction hedef doğrulamasından geçmedi.')
+        throw new Error(mt('Oluşturulan junction hedef doğrulamasından geçmedi.'))
       }
     } catch (error) {
       if (junctionCreated) {
@@ -500,9 +509,10 @@ export async function migrateDirectory(
       await rm(backupPath, { recursive: true, force: false })
       sourceMovedToBackup = false
     } catch (error) {
-      warning = `Taşıma tamamlandı, ancak eski kaynak kopyası kaldırılamadı: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata'
-      }. Eski kopya: ${backupPath}`
+      warning = mt('Taşıma tamamlandı, ancak eski kaynak kopyası kaldırılamadı: {error}. Eski kopya: {backupPath}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen hata.'),
+        backupPath
+      })
     }
 
     reportProgress({
@@ -511,7 +521,7 @@ export async function migrateDirectory(
       copiedBytes: totalBytes,
       totalBytes,
       currentPath: sourcePath,
-      message: warning ? 'Taşıma tamamlandı; eski kopya için uyarı var.' : 'Taşıma tamamlandı.'
+      message: warning ? mt('Taşıma tamamlandı; eski kopya için uyarı var.') : mt('Taşıma tamamlandı.')
     })
     return {
       status: 'completed',
@@ -545,7 +555,11 @@ export async function migrateDirectory(
         sourceMovedToBackup = false
       } catch (restoreError) {
         throw new Error(
-          `${errorMessage} Kaynak geri yüklenemedi; yedek burada korunuyor: ${backupPath}. ${getMigrationErrorMessage(restoreError)}`
+          mt('{errorMessage} Kaynak geri yüklenemedi; yedek burada korunuyor: {backupPath}. {restoreError}', {
+            errorMessage,
+            backupPath,
+            restoreError: getMigrationErrorMessage(restoreError)
+          })
         )
       }
     }
@@ -554,7 +568,11 @@ export async function migrateDirectory(
         await rm(stagingPath, { recursive: true, force: true })
       } catch (cleanupError) {
         throw new Error(
-          `${errorMessage} Geçici hedef kopya temizlenemedi: ${stagingPath}. ${getMigrationErrorMessage(cleanupError)}`
+          mt('{errorMessage} Geçici hedef kopya temizlenemedi: {stagingPath}. {cleanupError}', {
+            errorMessage,
+            stagingPath,
+            cleanupError: getMigrationErrorMessage(cleanupError)
+          })
         )
       }
     }
@@ -565,10 +583,13 @@ export async function migrateDirectory(
         copiedBytes,
         totalBytes,
         currentPath: paths.targetPath,
-        message: 'Kaynak geri yüklendi; doğrulanmış kopya hedefte bırakıldı.'
+        message: mt('Kaynak geri yüklendi; doğrulanmış kopya hedefte bırakıldı.')
       })
       throw new Error(
-        `${errorMessage} Kaynak geri yüklendi; doğrulanmış kopya hedefte bırakıldı: ${paths.targetPath}`
+        mt('{errorMessage} Kaynak geri yüklendi; doğrulanmış kopya hedefte bırakıldı: {targetPath}', {
+          errorMessage,
+          targetPath: paths.targetPath
+        })
       )
     }
     throw error
@@ -629,7 +650,7 @@ export async function recoverInterruptedMigration(
 ): Promise<MigrationResult> {
   const status = await scanInterruptedMigrations(request)
   if (!status.hasBackup && !status.hasStaging) {
-    throw new Error('Bu taşıma isteği için kurtarılacak staging veya backup bulunamadı.')
+    throw new Error(mt('Bu taşıma isteği için kurtarılacak staging veya backup bulunamadı.'))
   }
   const approved = await confirm({
     sourcePath: status.sourcePath,
@@ -663,7 +684,7 @@ export async function recoverInterruptedMigration(
     targetPath: path.join(status.targetDirectory, path.basename(status.sourcePath)),
     movedBytes: 0,
     warning: restoredBackup
-      ? 'Kesintiye uğrayan taşımanın backup klasörü kaynak konumuna geri yüklendi.'
-      : 'Kısmi staging temizlendi. Kaynak klasör korunmuş olabilir; içerikleri yeniden doğrulayın.'
+      ? mt('Kesintiye uğrayan taşımanın backup klasörü kaynak konumuna geri yüklendi.')
+      : mt('Kısmi staging temizlendi. Kaynak klasör korunmuş olabilir; içerikleri yeniden doğrulayın.')
   }
 }

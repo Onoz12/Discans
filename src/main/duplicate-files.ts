@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
+import { mt } from './i18n.ts'
 
 export interface DuplicateFileSource {
   path: string
@@ -70,7 +71,7 @@ export async function findDuplicateFiles(
   for (const [sizeBytes, paths] of pathsBySize) {
     if (paths.length < 2) continue
     for (const filePath of paths) {
-      if (options.isCancelled?.()) throw new Error('Yinelenen dosya taraması iptal edildi.')
+      if (options.isCancelled?.()) throw new Error(mt('Yinelenen dosya taraması iptal edildi.'))
       const signature = await quickFileSignature(filePath, sizeBytes)
       if (!signature) {
         skippedCount += 1

@@ -45,6 +45,7 @@ import {
   isWithinDiscansTestRoot,
   recordDiscansTestEvent
 } from './discans-test-scope.ts'
+import { mt } from './i18n.ts'
 
 const execFileAsync = (file: string, args: string[], options: Parameters<typeof execFile>[2]) =>
   new Promise<void>((resolve, reject) => {
@@ -134,7 +135,7 @@ export interface LeftoverScanControl {
 
 class LeftoverScanCancelledError extends Error {
   constructor() {
-    super('Kalıntı taraması iptal edildi.')
+    super(mt('Kalıntı taraması iptal edildi.'))
     this.name = 'LeftoverScanCancelledError'
   }
 }
@@ -302,7 +303,7 @@ export async function listInstalledApplications(): Promise<{
       category: 'game',
       registryPath: undefined,
       sizeNote: game.sizeBytes && game.sizeBytes > 0
-        ? 'Mağaza boyut bilgisi'
+        ? mt('Mağaza boyut bilgisi')
         : undefined
     }))
   const allApplications = [...applications, ...storeApplications].sort(
@@ -339,19 +340,19 @@ export async function listInstalledApplications(): Promise<{
       const nameMatch = normalizedSizeMap.get(normalizeName(application.name))
       if (nameMatch && nameMatch > 0) {
         application.sizeBytes = nameMatch
-        application.sizeNote = 'Benzer oyun veya klasör adıyla eşleştirildi'
+        application.sizeNote = mt('Benzer oyun veya klasör adıyla eşleştirildi')
         return
       }
       if (!application.installLocation) {
-        application.sizeNote = 'Boyut verisi kayıtlı değil'
+        application.sizeNote = mt('Boyut verisi kayıtlı değil')
         return
       }
       const calculatedSize = await calculateDirectorySize(application.installLocation)
       if (calculatedSize && calculatedSize > 0) {
         application.sizeBytes = calculatedSize
-        application.sizeNote = 'Yükleme klasöründen hesaplandı'
+        application.sizeNote = mt('Yükleme klasöründen hesaplandı')
       } else {
-        application.sizeNote = 'Boyut verisi mevcut değil'
+        application.sizeNote = mt('Boyut verisi mevcut değil')
       }
     })
   )
@@ -381,22 +382,22 @@ export async function listInstalledApplications(): Promise<{
 }
 
 export async function openApplicationInstallLocation(appId: unknown): Promise<void> {
-  if (typeof appId !== 'string') throw new Error('Uygulama seçimi geçersiz.')
+  if (typeof appId !== 'string') throw new Error(mt('Uygulama seçimi geçersiz.'))
   const application = installedApplications.get(appId)
-  if (!application) throw new Error('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar seçin.')
-  if (!application.installLocation) throw new Error('Bu öğe için yükleme yolu kayıtlı değil.')
+  if (!application) throw new Error(mt('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar seçin.'))
+  if (!application.installLocation) throw new Error(mt('Bu öğe için yükleme yolu kayıtlı değil.'))
 
   let installInfo
   try {
     installInfo = await stat(application.installLocation)
   } catch (error) {
     throw new Error(
-      `Yükleme klasörü bulunamadı veya erişilemiyor: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata'
-      }`
+      mt('Yükleme klasörü bulunamadı veya erişilemiyor: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+      })
     )
   }
-  if (!installInfo.isDirectory()) throw new Error('Kayıtlı yükleme yolu bir klasör değil.')
+  if (!installInfo.isDirectory()) throw new Error(mt('Kayıtlı yükleme yolu bir klasör değil.'))
   shell.showItemInFolder(await realpath(application.installLocation))
 }
 
@@ -599,12 +600,12 @@ async function resolveUninstallExecutable(
   const parsed = parseUninstallCommand(command)
   try {
     const executableInfo = await stat(parsed.executable)
-    if (!executableInfo.isFile()) throw new Error('Kaldırma yolu bir dosya değil.')
+    if (!executableInfo.isFile()) throw new Error(mt('Kaldırma yolu bir dosya değil.'))
   } catch (error) {
     throw new Error(
-      `Kaldırma programı bulunamadı veya erişilemiyor: ${
-        error instanceof Error ? error.message : 'Bilinmeyen hata'
-      }`
+      mt('Kaldırma programı bulunamadı veya erişilemiyor: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+      })
     )
   }
   return parsed
@@ -633,22 +634,24 @@ export async function launchApplicationUninstaller(
   registryBackupCreated: boolean
 }> {
   if (getDiscansTestRoot()) {
-    throw new Error('Kaldırıcı test kipinde başlatılamaz.')
+    throw new Error(mt('Kaldırıcı test kipinde başlatılamaz.'))
   }
-  if (typeof appId !== 'string') throw new Error('Uygulama seçimi geçersiz.')
+  if (typeof appId !== 'string') throw new Error(mt('Uygulama seçimi geçersiz.'))
   const application = installedApplications.get(appId)
-  if (!application) throw new Error('Uygulama listesi yenilenmiş. Lütfen uygulamayı yeniden seçin.')
+  if (!application) throw new Error(mt('Uygulama listesi yenilenmiş. Lütfen uygulamayı yeniden seçin.'))
   if (!application.uninstallCommand && application.installationState === 'installed') {
     const storeUri = getStoreGameUninstallUri(application)
     if (storeUri) {
       const launcherName = application.source === 'steam' ? 'Steam' : 'Epic Games'
       const confirmation = await dialog.showMessageBox(window, {
         type: 'question',
-        title: 'Oyunu kaldır',
-        message: `${application.name} için ${launcherName} kaldırma penceresi açılsın mı?`,
-        detail:
-          'Kaldırma işlemi mağaza uygulamasında tamamlanır. İşlem bitince Discans listesini yenileyin ve kalan dosyaları tarayın.',
-        buttons: ['Kaldırma Penceresini Aç', 'Vazgeç'],
+        title: mt('Oyunu kaldır'),
+        message: mt('{app} için {launcher} kaldırma penceresi açılsın mı?', {
+          app: application.name,
+          launcher: launcherName
+        }),
+        detail: mt('Kaldırma işlemi mağaza uygulamasında tamamlanır. İşlem bitince Discans listesini yenileyin ve kalan dosyaları tarayın.'),
+        buttons: [mt('Kaldırma Penceresini Aç'), mt('Vazgeç')],
         defaultId: 1,
         cancelId: 1,
         noLink: true
@@ -661,19 +664,21 @@ export async function launchApplicationUninstaller(
     }
   }
   if (!application.uninstallCommand) {
-    throw new Error('Bu uygulama için kayıt defterinde kaldırma komutu bulunamadı.')
+    throw new Error(mt('Bu uygulama için kayıt defterinde kaldırma komutu bulunamadı.'))
   }
   if (!application.registryPath || !isAllowedRegistryPath(application.registryPath)) {
-    throw new Error('Uygulamanın kaldırma kayıt girdisi doğrulanamıyor.')
+    throw new Error(mt('Uygulamanın kaldırma kayıt girdisi doğrulanamıyor.'))
   }
 
   const parsed = await resolveUninstallExecutable(application.uninstallCommand)
   const confirmation = await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Uygulamayı kaldır',
-    message: `${application.name} için kaldırıcı başlatılsın mı?`,
-    detail: `Kayıt defterinden alınan komut: ${application.uninstallCommand}\n\nKomut shell üzerinden çalıştırılmaz; yalnızca doğrudan yürütülebilir dosyalar desteklenir.`,
-    buttons: ['Kaldırıcıyı Başlat', 'Vazgeç'],
+    title: mt('Uygulamayı kaldır'),
+    message: mt('{app} için kaldırıcı başlatılsın mı?', { app: application.name }),
+    detail: mt('Kayıt defterinden alınan komut: {command}\n\nKomut shell üzerinden çalıştırılmaz; yalnızca doğrudan yürütülebilir dosyalar desteklenir.', {
+      command: application.uninstallCommand
+    }),
+    buttons: [mt('Kaldırıcıyı Başlat'), mt('Vazgeç')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -685,7 +690,7 @@ export async function launchApplicationUninstaller(
   let registryBackupCreated = false
   if (backupRegistryBeforeUninstall && application.registryPath) {
     if (!isAllowedRegistryPath(application.registryPath)) {
-      throw new Error('Uygulama kayıt defteri yedeği izin verilen alanın dışında.')
+      throw new Error(mt('Uygulama kayıt defteri yedeği izin verilen alanın dışında.'))
     }
     const backupDirectory = await mkdtemp(path.join(os.tmpdir(), 'discans-pre-uninstall-'))
     const backupPath = path.join(backupDirectory, 'uninstall-entry.reg')
@@ -695,7 +700,7 @@ export async function launchApplicationUninstaller(
         windowsHide: true
       })
       if (!(await stat(backupPath)).isFile()) {
-        throw new Error('Kayıt defteri yedeği oluşturulamadı.')
+        throw new Error(mt('Kayıt defteri yedeği oluşturulamadı.'))
       }
       await quarantineItems(
         [{ path: backupPath, type: 'file' }],
@@ -718,7 +723,7 @@ export async function launchApplicationUninstaller(
     child.once('error', (error) => {
       if (settled) return
       settled = true
-      reject(new Error(`Kaldırıcı başlatılamadı: ${error.message}`))
+      reject(new Error(mt('Kaldırıcı başlatılamadı: {error}', { error: error.message })))
     })
     child.once('spawn', () => {
       started = true
@@ -727,13 +732,13 @@ export async function launchApplicationUninstaller(
       if (settled) return
       if (!started) {
         settled = true
-        reject(new Error('Kaldırıcı başlatılamadı.'))
+        reject(new Error(mt('Kaldırıcı başlatılamadı.')))
         return
       }
       try {
         const verification = await queryInstalledRegistryApplications()
         if (verification.skippedCount > 0) {
-          throw new Error('Kaldırma kayıtlarının tamamı doğrulanamadı.')
+          throw new Error(mt('Kaldırma kayıtlarının tamamı doğrulanamadı.'))
         }
         const stillRegistered = verification.records.some(
           (record) =>
@@ -750,8 +755,8 @@ export async function launchApplicationUninstaller(
         settled = true
         reject(
           error instanceof Error
-            ? new Error(`Kaldırma sonrası doğrulama başarısız: ${error.message}`)
-            : new Error('Kaldırma sonrası kayıt girdisi doğrulanamadı.')
+            ? new Error(mt('Kaldırma sonrası doğrulama başarısız: {error}', { error: error.message }))
+            : new Error(mt('Kaldırma sonrası kayıt girdisi doğrulanamadı.'))
         )
       }
     })
@@ -925,7 +930,7 @@ async function scanApplicationDirectories(
               realPath: resolvedCandidate,
               safeRoot: root,
               confidence: candidateConfidence.confidence,
-              reason: `Kural: ${candidateConfidence.rule} · Eşleşen terim: ${candidateConfidence.matchedTerm}`
+              reason: mt('Kural: {rule} · Eşleşen terim: {term}', { rule: candidateConfidence.rule, term: candidateConfidence.matchedTerm })
             })
           } catch {
             skippedCount += 1
@@ -960,7 +965,7 @@ async function scanApplicationDirectories(
                     realPath: resolvedCandidate,
                     safeRoot: root,
                     confidence: candidateConfidence.confidence,
-                    reason: `Kural: ${candidateConfidence.rule} · Eşleşen terim: ${candidateConfidence.matchedTerm}`
+                    reason: mt('Kural: {rule} · Eşleşen terim: {term}', { rule: candidateConfidence.rule, term: candidateConfidence.matchedTerm })
                   })
                 }
 
@@ -1005,7 +1010,7 @@ async function scanApplicationDirectories(
           realPath: resolvedInstall,
           safeRoot: root,
           confidence: candidateConfidence.confidence,
-          reason: `Kural: ${candidateConfidence.rule} · Eşleşen terim: ${candidateConfidence.matchedTerm}`
+          reason: mt('Kural: {rule} · Eşleşen terim: {term}', { rule: candidateConfidence.rule, term: candidateConfidence.matchedTerm })
         })
       }
     } catch (error) {
@@ -1061,15 +1066,15 @@ export async function scanApplicationLeftovers(
   control?: LeftoverScanControl
 ): Promise<DeepCleanScanResult> {
   throwIfLeftoverScanCancelled(control)
-  if (typeof appId !== 'string') throw new Error('Uygulama seçimi geçersiz.')
-  if (!isLeftoverScanDepth(requestedDepth)) throw new Error('Tarama derinliği geçersiz.')
+  if (typeof appId !== 'string') throw new Error(mt('Uygulama seçimi geçersiz.'))
+  if (!isLeftoverScanDepth(requestedDepth)) throw new Error(mt('Tarama derinliği geçersiz.'))
   const depth = requestedDepth
   const application = getApplicationForCleanup(appId)
-  if (!application) throw new Error('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar seçin.')
+  if (!application) throw new Error(mt('Uygulama listesi yenilenmiş. Listeyi yenileyip tekrar seçin.'))
   if (!application.registryPath) {
     if (application.installationState !== 'orphaned') {
       throw new Error(
-        'Oyunu mağaza uygulamasından kaldırın, ardından listeyi yenileyip klasör kalıntılarını tarayın.'
+        mt('Oyunu mağaza uygulamasından kaldırın, ardından listeyi yenileyip klasör kalıntılarını tarayın.')
       )
     }
 
@@ -1080,7 +1085,7 @@ export async function scanApplicationLeftovers(
     throwIfLeftoverScanCancelled(control)
     if (discovery.skippedCount > 0) {
       throw new Error(
-        'Mağaza kayıtlarının tamamı doğrulanamadı. Silme riski almamak için kalıntı taraması durduruldu.'
+        mt('Mağaza kayıtlarının tamamı doğrulanamadı. Silme riski almamak için kalıntı taraması durduruldu.')
       )
     }
     const installPath = path.resolve(application.installLocation)
@@ -1091,7 +1096,7 @@ export async function scanApplicationLeftovers(
           installPath.toLocaleLowerCase('en-US')
     )
     if (matchingInstalledGame) {
-      throw new Error('Bu oyun hâlâ mağaza kaydında yüklü görünüyor; klasör silinmeyecek.')
+      throw new Error(mt('Bu oyun hâlâ mağaza kaydında yüklü görünüyor; klasör silinmeyecek.'))
     }
 
     let candidate: StoredCandidate | null = null
@@ -1123,7 +1128,10 @@ export async function scanApplicationLeftovers(
           safeRoot,
           storeInstallLocation: realInstallPath,
           confidence: directoryMatch.confidence,
-          reason: `Kural: Steam manifestinde yetim kurulum olarak doğrulandı; ${directoryMatch.rule} · Eşleşen terim: ${directoryMatch.matchedTerm}`
+          reason: mt('Kural: Steam manifestinde yetim kurulum olarak doğrulandı; {rule} · Eşleşen terim: {term}', {
+            rule: directoryMatch.rule,
+            term: directoryMatch.matchedTerm
+          })
         }
       }
     } catch (error) {
@@ -1155,12 +1163,11 @@ export async function scanApplicationLeftovers(
         path: candidatePath,
         sizeBytes,
         confidence: candidates.find((candidate) => candidate.id === id)?.confidence ?? 'low',
-        reason: candidates.find((candidate) => candidate.id === id)?.reason ?? 'Güven eşleşmesi bulunamadı.'
+        reason: candidates.find((candidate) => candidate.id === id)?.reason ?? mt('Güven eşleşmesi bulunamadı.')
       })),
       skippedCount: 0,
       depth,
-      warning:
-        'Bu Steam klasörünün kurulum manifesti bulunamadı. Yalnızca seçtiğiniz oyun klasörü karantinaya alınır ve geri alınabilir; içeriği kontrol edin.'
+      warning: mt('Bu Steam klasörünün kurulum manifesti bulunamadı. Yalnızca seçtiğiniz oyun klasörü karantinaya alınır ve geri alınabilir; içeriği kontrol edin.')
     }
   }
   const registryPath = application.registryPath
@@ -1173,7 +1180,7 @@ export async function scanApplicationLeftovers(
   throwIfLeftoverScanCancelled(control)
   if (registry.skippedCount > 0) {
     throw new Error(
-      'Yüklü uygulama kayıtlarının tamamı doğrulanamadı. Başka bir uygulamanın klasörünü önermemek için kalıntı taraması durduruldu.'
+      mt('Yüklü uygulama kayıtlarının tamamı doğrulanamadı. Başka bir uygulamanın klasörünü önermemek için kalıntı taraması durduruldu.')
     )
   }
   const normalizedRegistryPath = registryPath.toLocaleLowerCase('en-US')
@@ -1186,7 +1193,7 @@ export async function scanApplicationLeftovers(
     )
   if (sourceKeyStillExists && application.installationState !== 'orphaned') {
     throw new Error(
-      'Uygulamanın kayıt defteri girdisi hâlâ mevcut. Kaldırma işleminin tamamlanmasını bekleyip yeniden tarayın.'
+      mt('Uygulamanın kayıt defteri girdisi hâlâ mevcut. Kaldırma işleminin tamamlanmasını bekleyip yeniden tarayın.')
     )
   }
 
@@ -1200,7 +1207,7 @@ export async function scanApplicationLeftovers(
         (!publisher || normalizeName(record.Publisher ?? '') === publisher)
     )
   ) {
-    throw new Error('Aynı uygulama yeniden kayıtlı görünüyor; kalıntı taraması güvenlik için durduruldu.')
+    throw new Error(mt('Aynı uygulama yeniden kayıtlı görünüyor; kalıntı taraması güvenlik için durduruldu.'))
   }
 
   const otherInstalledApplications = [
@@ -1244,7 +1251,9 @@ export async function scanApplicationLeftovers(
       safeRoot: '',
       registryPath,
       confidence: 'high',
-      reason: `Kural: Uygulamanın kendi kaldırma kayıt girdisi · Eşleşen terim: ${application.name}`
+      reason: mt('Kural: Uygulamanın kendi kaldırma kayıt girdisi · Eşleşen terim: {term}', {
+        term: application.name
+      })
     })
   }
   const currentNamedApplication = registry.records.find((record) => {
@@ -1254,7 +1263,7 @@ export async function scanApplicationLeftovers(
   })
   if (currentNamedApplication && (await hasRegistryInstallation(currentNamedApplication))) {
     throw new Error(
-      'Aynı uygulama yeniden yüklü görünüyor; kalıntı taraması güvenlik için durduruldu.'
+      mt('Aynı uygulama yeniden yüklü görünüyor; kalıntı taraması güvenlik için durduruldu.')
     )
   }
   if (!currentNamedApplication && applicationName.length >= 4) {
@@ -1294,10 +1303,16 @@ export async function scanApplicationLeftovers(
         confidence: safeConfidence,
         reason:
           safeConfidence === 'high'
-            ? `Kural: Kayıt anahtarı uygulama adıyla tam eşleşme · Eşleşen terim: ${path.win32.basename(candidateRegistryPath)}`
+            ? mt('Kural: Kayıt anahtarı uygulama adıyla tam eşleşme · Eşleşen terim: {term}', {
+                term: path.win32.basename(candidateRegistryPath)
+              })
             : SHARED_APPLICATION_FOLDER_NAMES.has(registryKeyName)
-              ? `Kural: Paylaşılan yayıncı veya bileşen kayıt anahtarı · Eşleşen terim: ${path.win32.basename(candidateRegistryPath)}`
-              : `Kural: Kayıt yolu uygulama adıyla eşleşme · Eşleşen terim: ${path.win32.basename(candidateRegistryPath)}`
+              ? mt('Kural: Paylaşılan yayıncı veya bileşen kayıt anahtarı · Eşleşen terim: {term}', {
+                  term: path.win32.basename(candidateRegistryPath)
+                })
+              : mt('Kural: Kayıt yolu uygulama adıyla eşleşme · Eşleşen terim: {term}', {
+                  term: path.win32.basename(candidateRegistryPath)
+                })
       })
     }
   }
@@ -1333,17 +1348,18 @@ export async function scanApplicationLeftovers(
     })),
     skippedCount: directoryScan.skippedCount + registry.skippedCount + softwareKeys.skippedCount,
     depth,
-    warning:
-      `Tarama derinliği: ${depth === 'safe' ? 'Güvenli' : depth === 'medium' ? 'Orta' : 'Gelişmiş'}. Ortak yayıncı klasörleri ve kayıt anahtarları başka uygulama verileri içerebilir; yalnızca yüksek güvenli adaylar otomatik seçilir. Seçilen klasör ve dosyalar karantinaya alınabilir; kayıt girdileri de yedeklenerek geri alınabilir.`
+    warning: mt('Tarama derinliği: {depth}. Ortak yayıncı klasörleri ve kayıt anahtarları başka uygulama verileri içerebilir; yalnızca yüksek güvenli adaylar otomatik seçilir. Seçilen klasör ve dosyalar karantinaya alınabilir; kayıt girdileri de yedeklenerek geri alınabilir.', {
+      depth: depth === 'safe' ? mt('Güvenli') : depth === 'medium' ? mt('Orta') : mt('Gelişmiş')
+    })
   }
 }
 
 async function removeRegistryKey(registryPath: string): Promise<void> {
   if (getDiscansTestRoot()) {
-    throw new Error('Test kipinde kayıt defterine yazılamaz.')
+    throw new Error(mt('Test kipinde kayıt defterine yazılamaz.'))
   }
   if (!isAllowedRegistryPath(registryPath)) {
-    throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
+    throw new Error(mt('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.'))
   }
   await execFileAsync('reg.exe', ['delete', registryPath, '/f'], {
     timeout: 15_000,
@@ -1365,15 +1381,15 @@ async function quarantineSelectedItems(
   }
   if (getDiscansTestRoot()) {
     if (uniqueRegistryPaths.length > 0) {
-      throw new Error('Test kipinde kayıt defteri yedeklemesi kullanılamaz.')
+      throw new Error(mt('Test kipinde kayıt defteri yedeklemesi kullanılamaz.'))
     }
     for (const item of items) {
-      await assertDiscansTestPath(item.path, 'Karantinaya alınacak kalıntı')
+      await assertDiscansTestPath(item.path, mt('Karantinaya alınacak kalıntı'))
     }
   }
   for (const registryPath of uniqueRegistryPaths) {
     if (!isAllowedRegistryPath(registryPath)) {
-      throw new Error('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.')
+      throw new Error(mt('Kayıt defteri yolu izin verilen kaldırma alanlarında değil.'))
     }
   }
 
@@ -1413,7 +1429,7 @@ async function quarantineSelectedItems(
         windowsHide: true
       })
       if (!(await stat(backupPath)).isFile()) {
-        throw new Error(`Kayıt defteri yedeği oluşturulamadı: ${registryPath}`)
+        throw new Error(mt('Kayıt defteri yedeği oluşturulamadı: {path}', { path: registryPath }))
       }
       registryBackups.push({ registryPath, backupPath })
       backupItems.push({ path: backupPath, type: 'file' })
@@ -1426,12 +1442,15 @@ async function quarantineSelectedItems(
       const rollback = await restoreQuarantineRecord(record.id)
       const rollbackDetail =
         rollback.failures.length > 0
-          ? ` Geri alma sırasında: ${rollback.failures.map((failure) => failure.message).join('; ')}`
+          ? mt(' Geri alma sırasında: {details}', {
+              details: rollback.failures.map((failure) => failure.message).join('; ')
+            })
           : ''
       throw new Error(
-        `Kayıt defteri temizliği tamamlanamadı; karantinaya alınan öğeler geri yüklendi.${rollbackDetail} ${
-          error instanceof Error ? error.message : 'Bilinmeyen hata'
-        }`
+        mt('Kayıt defteri temizliği tamamlanamadı; karantinaya alınan öğeler geri yüklendi.{rollbackDetail} {error}', {
+          rollbackDetail,
+          error: error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+        })
       )
     }
     return {
@@ -1454,16 +1473,16 @@ export async function cleanApplicationLeftovers(
     !Array.isArray(candidateIds) ||
     candidateIds.some((id) => typeof id !== 'string')
   ) {
-    throw new Error('Temizlik seçimi geçersiz.')
+    throw new Error(mt('Temizlik seçimi geçersiz.'))
   }
 
   const scan = deepCleanScans.get(scanId)
-  if (!scan) throw new Error('Tarama sonucu süresi dolmuş. Kalıntıları yeniden tarayın.')
+  if (!scan) throw new Error(mt('Tarama sonucu süresi dolmuş. Kalıntıları yeniden tarayın.'))
   const uniqueIds = [...new Set(candidateIds as string[])]
-  if (uniqueIds.length === 0) throw new Error('Temizlemek için en az bir kalıntı seçin.')
+  if (uniqueIds.length === 0) throw new Error(mt('Temizlemek için en az bir kalıntı seçin.'))
   const selected = uniqueIds.map((id) => {
     const candidate = scan.candidates.get(id)
-    if (!candidate) throw new Error('Seçilen kalıntılardan biri geçersiz.')
+    if (!candidate) throw new Error(mt('Seçilen kalıntılardan biri geçersiz.'))
     return candidate
   })
 
@@ -1471,10 +1490,12 @@ export async function cleanApplicationLeftovers(
     ? { response: 0 }
     : await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Seçilen dosyaları temizle',
-    message: `${selected.length} seçili dosya temizlenmek üzere hazır.`,
-    detail: `${selected.map((candidate) => candidate.path).join('\n').slice(0, 2800)}\n\nSeçilen dosyalar ve kayıt girdileri geri alınabilir karantinaya alınacak.`,
-    buttons: ['Karantinaya Al', 'Vazgeç'],
+    title: mt('Seçilen dosyaları temizle'),
+    message: mt('{count} seçili dosya temizlenmek üzere hazır.', { count: selected.length }),
+    detail: mt('{paths}\n\nSeçilen dosyalar ve kayıt girdileri geri alınabilir karantinaya alınacak.', {
+      paths: selected.map((candidate) => candidate.path).join('\n').slice(0, 2800)
+    }),
+    buttons: [mt('Karantinaya Al'), mt('Vazgeç')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -1509,7 +1530,7 @@ export async function cleanApplicationLeftovers(
     const currentStoreDiscovery = await discoverInstalledStoreGames()
     if (currentStoreDiscovery.skippedCount > 0) {
       throw new Error(
-        'Mağaza kayıtları silme öncesi doğrulanamadı. Kalıntı silme işlemi güvenlik için durduruldu.'
+        mt('Mağaza kayıtları silme öncesi doğrulanamadı. Kalıntı silme işlemi güvenlik için durduruldu.')
       )
     }
     const currentInstalledLocations = new Set(
@@ -1522,7 +1543,7 @@ export async function cleanApplicationLeftovers(
         currentInstalledLocations.has(path.resolve(installLocation).toLocaleLowerCase('en-US'))
       )
     ) {
-      throw new Error('Oyun mağazada yeniden kurulu görünüyor. Seçilen klasör silinmedi.')
+      throw new Error(mt('Oyun mağazada yeniden kurulu görünüyor. Seçilen klasör silinmedi.'))
     }
   }
 
@@ -1532,7 +1553,7 @@ export async function cleanApplicationLeftovers(
         skippedCount += 1
         failures.push({
           path: candidate.path,
-          message: 'Düşük güvenli eşleşme güvenlik nedeniyle temizlenmedi.'
+          message: mt('Düşük güvenli eşleşme güvenlik nedeniyle temizlenmedi.')
         })
         continue
       }
@@ -1540,7 +1561,7 @@ export async function cleanApplicationLeftovers(
         const root = await realpath(candidate.safeRoot)
         const currentPath = await realpath(candidate.path)
         if (getDiscansTestRoot()) {
-          await assertDiscansTestPath(currentPath, 'Temizlenecek kalıntı')
+          await assertDiscansTestPath(currentPath, mt('Temizlenecek kalıntı'))
         }
         const info = await lstat(candidate.path)
         if (
@@ -1561,7 +1582,7 @@ export async function cleanApplicationLeftovers(
         continue
       }
       if (getDiscansTestRoot()) {
-        throw new Error('Test kipinde kayıt defteri girdileri temizlenemez.')
+        throw new Error(mt('Test kipinde kayıt defteri girdileri temizlenemez.'))
       }
       const stillExists =
         currentRegistry?.records.some(
@@ -1593,7 +1614,7 @@ export async function cleanApplicationLeftovers(
         skippedCount += 1
         failures.push({
           path: candidate.path,
-          message: 'Uygulama yeniden yüklü görünüyor; kayıt girdisi temizlenmedi.'
+          message: mt('Uygulama yeniden yüklü görünüyor; kayıt girdisi temizlenmedi.')
         })
         continue
       }
@@ -1601,7 +1622,7 @@ export async function cleanApplicationLeftovers(
     } catch (error) {
       failures.push({
         path: candidate.path,
-        message: error instanceof Error ? error.message : 'Bilinmeyen bir hata oluştu.'
+        message: error instanceof Error ? error.message : mt('Bilinmeyen bir hata oluştu.')
       })
     }
   }
@@ -1625,9 +1646,11 @@ export async function cleanApplicationLeftovers(
           ...quarantineItemsToMove.map((item) => item.path),
           ...registryPathsToQuarantine
         ].join(', '),
-        message: `Seçilen kalıntılar güvenli karantinaya alınamadı: ${describeFileOperationError(
-          error instanceof Error ? error.message : 'Bilinmeyen hata'
-        )}`
+        message: mt('Seçilen kalıntılar güvenli karantinaya alınamadı: {error}', {
+          error: describeFileOperationError(
+            error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+          )
+        })
       })
     }
   }
@@ -1640,7 +1663,7 @@ export async function cleanApplicationLeftovers(
 export async function undoApplicationLeftoverCleanup(
   undoId: unknown
 ): Promise<DeepCleanResult> {
-  if (typeof undoId !== 'string') throw new Error('Geri alma kaydı geçersiz.')
+  if (typeof undoId !== 'string') throw new Error(mt('Geri alma kaydı geçersiz.'))
   const result = await restoreQuarantineRecord(undoId)
   return {
     removedCount: 0,
@@ -1704,18 +1727,18 @@ function getOrphanDirectoryConfidence(folderName: string): {
   if (/(crashdump|crashreport|leftover|oldinstall|_old|\.old)/i.test(name)) {
     return {
       confidence: 'high',
-      reason: 'Klasör adı kaldırılmış yazılım kalıntısı göstergesi taşıyor.'
+      reason: mt('Klasör adı kaldırılmış yazılım kalıntısı göstergesi taşıyor.')
     }
   }
   if (/(cache|log|logs|temp|backup)/i.test(name)) {
     return {
       confidence: 'medium',
-      reason: 'Geçici veya önbellek adı taşıyor; paylaşılmış veriler içerebilir.'
+      reason: mt('Geçici veya önbellek adı taşıyor; paylaşılmış veriler içerebilir.')
     }
   }
   return {
     confidence: 'low',
-    reason: 'Aday yalnızca genel klasör benzerliğiyle bulundu.'
+    reason: mt('Aday yalnızca genel klasör benzerliğiyle bulundu.')
   }
 }
 
@@ -1729,7 +1752,7 @@ export async function scanOrphanLeftovers(
       scanId: randomUUID(),
       candidates: [],
       skippedCount: 0,
-      warning: 'Bağımsız kalıntı taraması şu anda yalnızca Windows üzerinde kullanılabilir.'
+      warning: mt('Bağımsız kalıntı taraması şu anda yalnızca Windows üzerinde kullanılabilir.')
     }
   }
 
@@ -1798,7 +1821,7 @@ export async function scanOrphanLeftovers(
         sizeBytes: await estimateDirectorySize(candidatePath, control),
         confidence: confidence.confidence,
         reason: confidence.reason,
-        origin: `Kullanıcı veya uygulama verisi klasörü: ${scanRoot}`
+        origin: mt('Kullanıcı veya uygulama verisi klasörü: {path}', { path: scanRoot })
       })
     }
   }
@@ -1837,8 +1860,8 @@ export async function scanOrphanLeftovers(
         path: candidatePath,
         sizeBytes: null,
         confidence: 'medium',
-        reason: 'Başlangıç klasöründe artık uygulama başlatma bağlantısı olabilir.',
-        origin: 'Windows Startup klasörü'
+        reason: mt('Başlangıç klasöründe artık uygulama başlatma bağlantısı olabilir.'),
+        origin: mt('Windows Startup klasörü')
       })
     }
   }
@@ -1866,8 +1889,8 @@ export async function scanOrphanLeftovers(
       path: registryPath,
       sizeBytes: null,
       confidence: 'medium',
-      reason: 'Yüklü uygulama kaydıyla eşleşmeyen olası kalıntı kayıt anahtarı.',
-      origin: 'Windows SOFTWARE kayıt anahtarları'
+      reason: mt('Yüklü uygulama kaydıyla eşleşmeyen olası kalıntı kayıt anahtarı.'),
+      origin: mt('Windows SOFTWARE kayıt anahtarları')
     })
   }
 
@@ -1884,8 +1907,7 @@ export async function scanOrphanLeftovers(
     scanId,
     candidates,
     skippedCount,
-    warning:
-      'Bağımsız tarama olasılık üretir. Hizmetler otomatik temizlenmez; düşük ve orta güvenli adayları silmeden önce konum ve origin bilgisini doğrulayın.'
+    warning: mt('Bağımsız tarama olasılık üretir. Hizmetler otomatik temizlenmez; düşük ve orta güvenli adayları silmeden önce konum ve origin bilgisini doğrulayın.')
   }
 }
 
@@ -1900,15 +1922,15 @@ export async function cleanOrphanLeftovers(
     !Array.isArray(candidateIds) ||
     candidateIds.some((id) => typeof id !== 'string')
   ) {
-    throw new Error('Yetim kalıntı seçimi geçersiz.')
+    throw new Error(mt('Yetim kalıntı seçimi geçersiz.'))
   }
   const scan = orphanScans.get(scanId)
-  if (!scan) throw new Error('Yetim kalıntı tarama sonucu süresi dolmuş. Yeniden tarayın.')
+  if (!scan) throw new Error(mt('Yetim kalıntı tarama sonucu süresi dolmuş. Yeniden tarayın.'))
   const uniqueIds = [...new Set(candidateIds as string[])]
-  if (uniqueIds.length === 0) throw new Error('Temizlemek için en az bir aday seçin.')
+  if (uniqueIds.length === 0) throw new Error(mt('Temizlemek için en az bir aday seçin.'))
   const selected = uniqueIds.map((id) => {
     const candidate = scan.candidates.get(id)
-    if (!candidate) throw new Error('Seçilen aday geçersiz.')
+    if (!candidate) throw new Error(mt('Seçilen aday geçersiz.'))
     return candidate
   })
 
@@ -1917,17 +1939,18 @@ export async function cleanOrphanLeftovers(
     ? { response: 0 }
     : await dialog.showMessageBox(window, {
     type: 'warning',
-    title: 'Kalan dosyaları temizle',
-    message: `${selected.length} dosya veya kayıt incelenmek üzere hazır.`,
-    detail: `${selected
-      .map((candidate) => `${candidate.confidence.toUpperCase()} · ${candidate.path}`)
-      .join('\n')
-      .slice(0, 2800)}\n\n${
-      preferQuarantine
-        ? 'Seçilen klasör ve kayıt girdileri karantinaya alınarak geri alınabilir.'
-        : 'Karantina kapalı. Seçilenler kalıcı olarak silinecek ve geri alınamayacak.'
-    }`,
-    buttons: [preferQuarantine ? 'Karantinaya Al' : 'Kalıcı Olarak Sil', 'Vazgeç'],
+    title: mt('Kalan dosyaları temizle'),
+    message: mt('{count} dosya veya kayıt incelenmek üzere hazır.', { count: selected.length }),
+    detail: mt('{paths}\n\n{modeDetail}', {
+      paths: selected
+        .map((candidate) => `${candidate.confidence.toUpperCase()} · ${candidate.path}`)
+        .join('\n')
+        .slice(0, 2800),
+      modeDetail: preferQuarantine
+        ? mt('Seçilen klasör ve kayıt girdileri karantinaya alınarak geri alınabilir.')
+        : mt('Karantina kapalı. Seçilenler kalıcı olarak silinecek ve geri alınamayacak.')
+    }),
+    buttons: [preferQuarantine ? mt('Karantinaya Al') : mt('Kalıcı Olarak Sil'), mt('Vazgeç')],
     defaultId: 1,
     cancelId: 1,
     noLink: true
@@ -1947,7 +1970,7 @@ export async function cleanOrphanLeftovers(
       skippedCount += 1
       failures.push({
         path: candidate.path,
-        message: 'Düşük güvenli aday güvenlik nedeniyle temizlenmedi.'
+        message: mt('Düşük güvenli aday güvenlik nedeniyle temizlenmedi.')
       })
       continue
     }
@@ -1955,21 +1978,21 @@ export async function cleanOrphanLeftovers(
       skippedCount += 1
       failures.push({
         path: candidate.path,
-        message: 'Başlangıç veya servis girdisi otomatik kaldırılmadı; Windows araçlarından kontrol edin.'
+        message: mt('Başlangıç veya servis girdisi otomatik kaldırılmadı; Windows araçlarından kontrol edin.')
       })
       continue
     }
     if (candidate.type === 'directory') {
       try {
         const info = await lstat(candidate.path)
-        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Aday artık güvenli bir klasör değil.')
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(mt('Aday artık güvenli bir klasör değil.'))
         const realCandidate = await realpath(candidate.path)
-        if (testRoot) await assertDiscansTestPath(realCandidate, 'Temizlenecek kalıntı', testRoot)
+        if (testRoot) await assertDiscansTestPath(realCandidate, mt('Temizlenecek kalıntı'), testRoot)
         directoryItems.push({ path: realCandidate, type: 'directory' })
       } catch (error) {
         failures.push({
           path: candidate.path,
-          message: error instanceof Error ? error.message : 'Klasör doğrulanamadı.'
+          message: error instanceof Error ? error.message : mt('Klasör doğrulanamadı.')
         })
       }
       continue
@@ -1978,7 +2001,7 @@ export async function cleanOrphanLeftovers(
       if (testRoot) {
         failures.push({
           path: candidate.path,
-          message: 'Test kipinde kayıt defteri girdileri temizlenemez.'
+          message: mt('Test kipinde kayıt defteri girdileri temizlenemez.')
         })
         skippedCount += 1
         continue
@@ -2002,9 +2025,11 @@ export async function cleanOrphanLeftovers(
     } catch (error) {
       failures.push({
         path: [...directoryItems.map((item) => item.path), ...registryPaths].join(', '),
-        message: `Yetim kalıntılar karantinaya alınamadı: ${describeFileOperationError(
-          error instanceof Error ? error.message : 'Bilinmeyen hata'
-        )}`
+        message: mt('Yetim kalıntılar karantinaya alınamadı: {error}', {
+          error: describeFileOperationError(
+            error instanceof Error ? error.message : mt('Bilinmeyen hata.')
+          )
+        })
       })
     }
   } else {
@@ -2017,7 +2042,7 @@ export async function cleanOrphanLeftovers(
         failures.push({
           path: item.path,
           message: describeFileOperationError(
-            error instanceof Error ? error.message : 'Klasör kalıcı olarak silinemedi.'
+            error instanceof Error ? error.message : mt('Klasör kalıcı olarak silinemedi.')
           )
         })
       }
@@ -2031,7 +2056,7 @@ export async function cleanOrphanLeftovers(
         failures.push({
           path: registryPath,
           message: describeFileOperationError(
-            error instanceof Error ? error.message : 'Kayıt anahtarı silinemedi.'
+            error instanceof Error ? error.message : mt('Kayıt anahtarı silinemedi.')
           )
         })
       }
@@ -2043,7 +2068,7 @@ export async function cleanOrphanLeftovers(
 }
 
 export async function undoOrphanCleanup(undoId: unknown): Promise<OrphanCleanResult> {
-  if (typeof undoId !== 'string') throw new Error('Geri alma kaydı geçersiz.')
+  if (typeof undoId !== 'string') throw new Error(mt('Geri alma kaydı geçersiz.'))
   const result = await restoreQuarantineRecord(undoId)
   return {
     removedCount: 0,

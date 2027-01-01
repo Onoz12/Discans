@@ -1,6 +1,7 @@
 import { appendFile, realpath } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
+import { mt } from './i18n.ts'
 
 let discansTestScopeEnabled = true
 
@@ -13,7 +14,7 @@ export function getDiscansTestRoot(): string | null {
   const configuredRoot = process.env.DISCANS_TEST_ROOT?.trim()
   if (!configuredRoot) return null
   if (!path.isAbsolute(configuredRoot)) {
-    throw new Error('DISCANS_TEST_ROOT mutlak bir klasör yolu olmalıdır.')
+    throw new Error(mt('DISCANS_TEST_ROOT mutlak bir klasör yolu olmalıdır.'))
   }
 
   let root: string
@@ -21,13 +22,13 @@ export function getDiscansTestRoot(): string | null {
     root = realpathSync(configuredRoot)
   } catch (error) {
     throw new Error(
-      `DISCANS_TEST_ROOT klasörü doğrulanamadı: ${
-        error instanceof Error ? error.message : 'Bilinmeyen dosya sistemi hatası.'
-      }`
+      mt('DISCANS_TEST_ROOT klasörü doğrulanamadı: {error}', {
+        error: error instanceof Error ? error.message : mt('Bilinmeyen dosya sistemi hatası.')
+      })
     )
   }
   if (root === path.parse(root).root) {
-    throw new Error('DISCANS_TEST_ROOT bir sürücü veya dosya sistemi kökü olamaz.')
+    throw new Error(mt('DISCANS_TEST_ROOT bir sürücü veya dosya sistemi kökü olamaz.'))
   }
   return root
 }
@@ -56,7 +57,7 @@ export async function assertDiscansTestPath(
 ): Promise<string> {
   if (!root) return path.resolve(candidate)
   if (!isWithinDiscansTestRoot(candidate, root, allowRoot)) {
-    throw new Error(`${description} DISCANS_TEST_ROOT dışında olamaz.`)
+    throw new Error(mt('{description} DISCANS_TEST_ROOT dışında olamaz.', { description }))
   }
 
   let resolved = path.resolve(candidate)
@@ -67,7 +68,7 @@ export async function assertDiscansTestPath(
     if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
   }
   if (!isWithinDiscansTestRoot(resolved, root, allowRoot)) {
-    throw new Error(`${description} DISCANS_TEST_ROOT dışına yönlenemez.`)
+    throw new Error(mt('{description} DISCANS_TEST_ROOT dışına yönlenemez.', { description }))
   }
   return resolved
 }

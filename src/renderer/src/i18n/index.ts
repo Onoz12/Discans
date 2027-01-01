@@ -1,8 +1,14 @@
 import { useSyncExternalStore } from 'react'
+import {
+  SUPPORTED_LOCALES,
+  getIntlLocaleFor,
+  isLocale,
+  resolveLocaleFromTag,
+  type Locale
+} from '../../../shared/locale'
 import { tr } from './tr'
 
-export const SUPPORTED_LOCALES = ['tr', 'en', 'de', 'es', 'fr', 'ru'] as const
-export type Locale = (typeof SUPPORTED_LOCALES)[number]
+export { SUPPORTED_LOCALES, type Locale }
 
 export const LOCALE_NAMES: Record<Locale, string> = {
   tr: 'Türkçe',
@@ -3127,18 +3133,81 @@ Object.assign(ru, {
   'Son tarama: {time}': 'Последнее сканирование: {time}'
 })
 
-export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
+Object.assign(en, {
+  'IndexedDB bu ortamda kullanılamıyor.': 'IndexedDB is unavailable in this environment.',
+  'Tarama önbelleği açılamadı.': 'Could not open scan cache.',
+  'Tarama önbelleği başka bir bağlantı tarafından kilitlendi.': 'Scan cache is locked by another connection.',
+  'Tarama önbelleği okunamadı.': 'Could not read scan cache.',
+  'Tarama önbelleği okuma işlemi iptal edildi.': 'Scan cache read was aborted.',
+  'Tarama önbelleği kaydedilemedi.': 'Could not save scan cache.',
+  'Tarama önbelleği kaydetme işlemi iptal edildi.': 'Scan cache save was aborted.',
+  'Tarama önbelleği temizleme işlemi başlatılamadı.': 'Could not start clearing the scan cache.',
+  'Tarama önbelleği temizlenemedi.': 'Could not clear scan cache.',
+  'Tarama önbelleği temizleme işlemi iptal edildi.': 'Clearing the scan cache was aborted.'
+})
 
-function isLocale(value: string | null): value is Locale {
-  return value !== null && SUPPORTED_LOCALES.includes(value as Locale)
-}
+Object.assign(de, {
+  'IndexedDB bu ortamda kullanılamıyor.': 'IndexedDB ist in dieser Umgebung nicht verfügbar.',
+  'Tarama önbelleği açılamadı.': 'Der Scan-Cache konnte nicht geöffnet werden.',
+  'Tarama önbelleği başka bir bağlantı tarafından kilitlendi.': 'Der Scan-Cache ist durch eine andere Verbindung gesperrt.',
+  'Tarama önbelleği okunamadı.': 'Der Scan-Cache konnte nicht gelesen werden.',
+  'Tarama önbelleği okuma işlemi iptal edildi.': 'Das Lesen des Scan-Caches wurde abgebrochen.',
+  'Tarama önbelleği kaydedilemedi.': 'Der Scan-Cache konnte nicht gespeichert werden.',
+  'Tarama önbelleği kaydetme işlemi iptal edildi.': 'Das Speichern des Scan-Caches wurde abgebrochen.',
+  'Tarama önbelleği temizleme işlemi başlatılamadı.': 'Das Leeren des Scan-Caches konnte nicht gestartet werden.',
+  'Tarama önbelleği temizlenemedi.': 'Der Scan-Cache konnte nicht geleert werden.',
+  'Tarama önbelleği temizleme işlemi iptal edildi.': 'Das Leeren des Scan-Caches wurde abgebrochen.'
+})
+
+Object.assign(es, {
+  'IndexedDB bu ortamda kullanılamıyor.': 'IndexedDB no está disponible en este entorno.',
+  'Tarama önbelleği açılamadı.': 'No se pudo abrir la caché de análisis.',
+  'Tarama önbelleği başka bir bağlantı tarafından kilitlendi.': 'La caché de análisis está bloqueada por otra conexión.',
+  'Tarama önbelleği okunamadı.': 'No se pudo leer la caché de análisis.',
+  'Tarama önbelleği okuma işlemi iptal edildi.': 'Se canceló la lectura de la caché de análisis.',
+  'Tarama önbelleği kaydedilemedi.': 'No se pudo guardar la caché de análisis.',
+  'Tarama önbelleği kaydetme işlemi iptal edildi.': 'Se canceló el guardado de la caché de análisis.',
+  'Tarama önbelleği temizleme işlemi başlatılamadı.': 'No se pudo iniciar la limpieza de la caché de análisis.',
+  'Tarama önbelleği temizlenemedi.': 'No se pudo limpiar la caché de análisis.',
+  'Tarama önbelleği temizleme işlemi iptal edildi.': 'Se canceló la limpieza de la caché de análisis.'
+})
+
+Object.assign(fr, {
+  'IndexedDB bu ortamda kullanılamıyor.': 'IndexedDB est indisponible dans cet environnement.',
+  'Tarama önbelleği açılamadı.': 'Impossible d’ouvrir le cache d’analyse.',
+  'Tarama önbelleği başka bir bağlantı tarafından kilitlendi.': 'Le cache d’analyse est verrouillé par une autre connexion.',
+  'Tarama önbelleği okunamadı.': 'Impossible de lire le cache d’analyse.',
+  'Tarama önbelleği okuma işlemi iptal edildi.': 'La lecture du cache d’analyse a été annulée.',
+  'Tarama önbelleği kaydedilemedi.': 'Impossible d’enregistrer le cache d’analyse.',
+  'Tarama önbelleği kaydetme işlemi iptal edildi.': 'L’enregistrement du cache d’analyse a été annulé.',
+  'Tarama önbelleği temizleme işlemi başlatılamadı.': 'Impossible de démarrer le vidage du cache d’analyse.',
+  'Tarama önbelleği temizlenemedi.': 'Impossible de vider le cache d’analyse.',
+  'Tarama önbelleği temizleme işlemi iptal edildi.': 'Le vidage du cache d’analyse a été annulé.'
+})
+
+Object.assign(ru, {
+  'IndexedDB bu ortamda kullanılamıyor.': 'IndexedDB недоступна в этой среде.',
+  'Tarama önbelleği açılamadı.': 'Не удалось открыть кэш сканирования.',
+  'Tarama önbelleği başka bir bağlantı tarafından kilitlendi.': 'Кэш сканирования заблокирован другим подключением.',
+  'Tarama önbelleği okunamadı.': 'Не удалось прочитать кэш сканирования.',
+  'Tarama önbelleği okuma işlemi iptal edildi.': 'Чтение кэша сканирования было прервано.',
+  'Tarama önbelleği kaydedilemedi.': 'Не удалось сохранить кэш сканирования.',
+  'Tarama önbelleği kaydetme işlemi iptal edildi.': 'Сохранение кэша сканирования было прервано.',
+  'Tarama önbelleği temizleme işlemi başlatılamadı.': 'Не удалось начать очистку кэша сканирования.',
+  'Tarama önbelleği temizlenemedi.': 'Не удалось очистить кэш сканирования.',
+  'Tarama önbelleği temizleme işlemi iptal edildi.': 'Очистка кэша сканирования была прервана.'
+})
+
+export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {
   if (typeof navigator === 'undefined') return 'en'
   const candidates = [...(navigator.languages ?? []), navigator.language]
   for (const candidate of candidates) {
-    const language = candidate.toLowerCase().split(/[-_]/, 1)[0]
-    if (SUPPORTED_LOCALES.includes(language as Locale)) return language as Locale
+    const resolved = resolveLocaleFromTag(candidate)
+    if (SUPPORTED_LOCALES.includes(resolved) && candidate.toLowerCase().split(/[-_]/, 1)[0] === resolved) {
+      return resolved
+    }
   }
   return 'en'
 }
@@ -3162,11 +3231,14 @@ export function getLocale(): Locale {
 }
 
 export function getIntlLocale(locale = currentLocale): string {
-  return { tr: 'tr-TR', en: 'en-US', de: 'de-DE', es: 'es-ES', fr: 'fr-FR', ru: 'ru-RU' }[locale]
+  return getIntlLocaleFor(locale)
 }
 
 export function setLocale(locale: Locale): void {
-  if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_KEY, locale)
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(STORAGE_KEY, locale)
+    void window.appSettings?.setLocale?.(locale)
+  }
   currentLocale = locale
   for (const listener of localeListeners) listener()
 }

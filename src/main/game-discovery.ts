@@ -4,6 +4,7 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { mt } from './i18n.ts'
 
 const execFileAsync = promisify(execFile)
 export interface DiscoveredStoreGame {
@@ -525,7 +526,7 @@ export async function discoverModFolders(): Promise<{ folders: DiscoveredModFold
          path: candidate,
          source: 'mod-manager',
          confidence: 'high',
-         reason: 'Tanımlı Mod Manager veya mod çalışma klasörü.'
+         reason: mt('Tanımlı Mod Manager veya mod çalışma klasörü.')
        })
      }
    } catch (error) {

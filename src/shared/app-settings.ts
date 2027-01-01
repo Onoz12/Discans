@@ -1,3 +1,4 @@
+import type { Locale } from './locale'
 import type { LeftoverScanDepth } from './uninstaller'
 
 export type DisplaySizeUnit = 'auto' | 'gb' | 'mb'
@@ -67,5 +68,6 @@ export interface QuarantineApi {
 export interface AppSettingsApi {
   get(): Promise<AppSettings>
   update(settings: AppSettings): Promise<AppSettings>
+  setLocale?: (locale: Locale) => Promise<void>
   quarantine: QuarantineApi
 }

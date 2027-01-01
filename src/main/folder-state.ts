@@ -5,6 +5,7 @@ import {
   type DiskStorageFolderEntrySample,
   type DiskStorageFolderState
 } from '../shared/disk-storage-folder-state.ts'
+import { mt } from './i18n.ts'
 
 export interface DiskStorageFolderTotals {
   totalBytes: number
@@ -26,7 +27,7 @@ export async function probeDiskStorageFolderState(
   try {
     const info = await lstat(resolvedPath)
     if (!info.isDirectory() || info.isSymbolicLink()) {
-      throw Object.assign(new Error('Klasör değil.'), { code: 'ENOTDIR' })
+      throw Object.assign(new Error(mt('Klasör değil.')), { code: 'ENOTDIR' })
     }
     const directoryEntries = await readdir(resolvedPath, { withFileTypes: true })
     const samples: DiskStorageFolderEntrySample[] = []

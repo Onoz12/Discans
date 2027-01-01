@@ -11,13 +11,14 @@ import {
   type WindowStartupBehavior
 } from '../shared/app-settings.ts'
 import type { LeftoverScanDepth } from '../shared/uninstaller.ts'
+import { mt } from './i18n.ts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 export function normalizeAppSettings(value: unknown): AppSettings {
-  if (!isRecord(value)) throw new Error('Ayarlar biçimi geçersiz.')
+  if (!isRecord(value)) throw new Error(mt('Ayarlar biçimi geçersiz.'))
   const merged = { ...DEFAULT_APP_SETTINGS, ...value }
   const validSizeUnits: DisplaySizeUnit[] = ['auto', 'gb', 'mb']
   const validSizeBases: DisplaySizeBasis[] = ['logical', 'allocated']
@@ -60,7 +61,7 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     ![0, 30, 90].includes(merged.quarantineRetentionDays as number) ||
     !validStartupBehaviors.includes(merged.windowStartupBehavior as WindowStartupBehavior)
   ) {
-    throw new Error('Ayarlar içeriği geçersiz veya kapsam dışında.')
+    throw new Error(mt('Ayarlar içeriği geçersiz veya kapsam dışında.'))
   }
 
   return {

@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { mt } from './i18n.ts'
 
 export interface ParsedUninstallCommand {
   executable: string
@@ -58,7 +59,7 @@ function parseWindowsArguments(commandLine: string): string[] {
     }
   }
 
-  if (quoted) throw new Error('Kaldırma komutundaki tırnaklar eşleşmiyor.')
+  if (quoted) throw new Error(mt('Kaldırma komutundaki tırnaklar eşleşmiyor.'))
   if (current.length > 0) argumentsList.push(current)
   return argumentsList
 }
@@ -66,20 +67,20 @@ function parseWindowsArguments(commandLine: string): string[] {
 export function parseUninstallCommand(command: string): ParsedUninstallCommand {
   const trimmed = command.trim()
   if (!trimmed || /[\r\n\0]/.test(trimmed)) {
-    throw new Error('Kaldırma komutu boş veya geçersiz.')
+    throw new Error(mt('Kaldırma komutu boş veya geçersiz.'))
   }
 
   let rawExecutable: string
   let rawArguments: string
   if (trimmed.startsWith('"')) {
     const closingQuote = trimmed.indexOf('"', 1)
-    if (closingQuote < 2) throw new Error('Kaldırma komutunun program yolu geçersiz.')
+    if (closingQuote < 2) throw new Error(mt('Kaldırma komutunun program yolu geçersiz.'))
     rawExecutable = trimmed.slice(1, closingQuote)
     rawArguments = trimmed.slice(closingQuote + 1).trim()
   } else {
     const match = trimmed.match(/^(.+?\.exe)(?:\s+([\s\S]*))?$/i)
     if (!match) {
-      throw new Error('Yalnızca doğrudan .exe kaldırma komutları destekleniyor.')
+      throw new Error(mt('Yalnızca doğrudan .exe kaldırma komutları destekleniyor.'))
     }
     rawExecutable = match[1]
     rawArguments = match[2] ?? ''
@@ -87,7 +88,7 @@ export function parseUninstallCommand(command: string): ParsedUninstallCommand {
 
   const executable = expandKnownEnvironmentVariables(rawExecutable)
   if (/[%&|<>^\r\n\0]/.test(executable) || !/\.exe$/i.test(executable)) {
-    throw new Error('Kaldırma programı yolu güvenli biçimde doğrulanamadı.')
+    throw new Error(mt('Kaldırma programı yolu güvenli biçimde doğrulanamadı.'))
   }
 
   const isMsiExec = /^msiexec(?:\.exe)?$/i.test(executable)
@@ -104,10 +105,10 @@ export function parseUninstallCommand(command: string): ParsedUninstallCommand {
       'regsvr32.exe'
     ].includes(executableName)
   ) {
-    throw new Error('Komut kabukları ve script başlatıcıları kaldırıcı olarak çalıştırılamaz.')
+    throw new Error(mt('Komut kabukları ve script başlatıcıları kaldırıcı olarak çalıştırılamaz.'))
   }
   if (!path.win32.isAbsolute(executable) && !isMsiExec) {
-    throw new Error('Kaldırma programının tam yolu kayıt defterinde bulunamadı.')
+    throw new Error(mt('Kaldırma programının tam yolu kayıt defterinde bulunamadı.'))
   }
 
   const resolvedExecutable = isMsiExec

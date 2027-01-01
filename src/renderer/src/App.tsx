@@ -78,6 +78,9 @@ export default function App() {
   useEffect(() => {
     const element = document.documentElement
     element.lang = locale
+    if (typeof window !== 'undefined') {
+      void window.appSettings?.setLocale?.(locale)
+    }
   }, [locale])
   const desktopAvailable =
     typeof window !== 'undefined' &&

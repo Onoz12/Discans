@@ -18,6 +18,7 @@ import {
   migrateDirectory,
   validateMigrationPaths
 } from './migrator-service.ts'
+import { getMainLocale, setMainLocale } from './i18n.ts'
 
 async function createMigrationFixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'discans-migration-test-'))
@@ -56,38 +57,91 @@ test('validateMigrationPaths builds a destination with the source folder name', 
 })
 
 test('validateMigrationPaths rejects same-drive moves', () => {
-  assert.throws(
-    () => validateMigrationPaths('C:\\Games\\Example', 'C:\\Library', 'win32'),
-    /farklı olmalıdır/
-  )
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.throws(
+      () => validateMigrationPaths('C:\\Games\\Example', 'C:\\Library', 'win32'),
+      /must be different/
+    )
+    setMainLocale('tr')
+    assert.throws(
+      () => validateMigrationPaths('C:\\Games\\Example', 'C:\\Library', 'win32'),
+      /farklı olmalıdır/
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('validateMigrationPaths rejects drive roots and network paths', () => {
-  assert.throws(() => validateMigrationPaths('C:\\', 'D:\\Library', 'win32'), /sürücü kökü/)
-  assert.throws(
-    () => validateMigrationPaths('\\\\server\\share\\Example', 'D:\\Library', 'win32'),
-    /yerel sürücü/
-  )
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.throws(() => validateMigrationPaths('C:\\', 'D:\\Library', 'win32'), /drive root/)
+    assert.throws(
+      () => validateMigrationPaths('\\\\server\\share\\Example', 'D:\\Library', 'win32'),
+      /local drive/
+    )
+    setMainLocale('tr')
+    assert.throws(() => validateMigrationPaths('C:\\', 'D:\\Library', 'win32'), /sürücü kökü/)
+    assert.throws(
+      () => validateMigrationPaths('\\\\server\\share\\Example', 'D:\\Library', 'win32'),
+      /yerel sürücü/
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('validateMigrationPaths rejects relative source or target paths', () => {
-  assert.throws(
-    () => validateMigrationPaths('Games\\Example', 'D:\\Library', 'win32'),
-    /mutlak/
-  )
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.throws(
+      () => validateMigrationPaths('Games\\Example', 'D:\\Library', 'win32'),
+      /absolute/
+    )
+    setMainLocale('tr')
+    assert.throws(
+      () => validateMigrationPaths('Games\\Example', 'D:\\Library', 'win32'),
+      /mutlak/
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('validateMigrationPaths rejects non-Windows operation', () => {
-  assert.throws(
-    () => validateMigrationPaths('/home/user/game', '/mnt/disk', 'linux'),
-    /yalnızca Windows/
-  )
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    assert.throws(
+      () => validateMigrationPaths('/home/user/game', '/mnt/disk', 'linux'),
+      /only supported on Windows/
+    )
+    setMainLocale('tr')
+    assert.throws(
+      () => validateMigrationPaths('/home/user/game', '/mnt/disk', 'linux'),
+      /yalnızca Windows/
+    )
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('migration cancellation has a dedicated cancellation error', () => {
-  const error = new MigrationCancelledError()
-  assert.equal(error.name, 'MigrationCancelledError')
-  assert.match(error.message, /kullanıcı tarafından durduruldu/)
+  const previousLocale = getMainLocale()
+  try {
+    setMainLocale('en')
+    const error = new MigrationCancelledError()
+    assert.equal(error.name, 'MigrationCancelledError')
+    assert.match(error.message, /stopped by the user/)
+    setMainLocale('tr')
+    assert.match(new MigrationCancelledError().message, /kullanıcı tarafından durduruldu/)
+  } finally {
+    setMainLocale(previousLocale)
+  }
 })
 
 test('migrateDirectory copies file contents, hashes, and historical modification times', async (context) => {
@@ -97,6 +151,8 @@ test('migrateDirectory copies file contents, hashes, and historical modification
   }
 
   const fixture = await createMigrationFixture()
+  const previousLocale = getMainLocale()
+  setMainLocale('tr')
   try {
     const sourceHashes = new Map<string, string>()
     for (const file of fixture.files) {
@@ -129,6 +185,7 @@ test('migrateDirectory copies file contents, hashes, and historical modification
     const sourceInfo = await lstat(fixture.sourcePath)
     assert.equal(sourceInfo.isSymbolicLink(), true)
   } finally {
+    setMainLocale(previousLocale)
     await rm(fixture.root, { recursive: true, force: true })
   }
 })
@@ -140,6 +197,8 @@ test('migrateDirectory restores the source when junction creation fails', async 
   }
 
   const fixture = await createMigrationFixture()
+  const previousLocale = getMainLocale()
+  setMainLocale('tr')
   try {
     await assert.rejects(
       migrateDirectory(
@@ -165,6 +224,7 @@ test('migrateDirectory restores the source when junction creation fails', async 
       )
     }
   } finally {
+    setMainLocale(previousLocale)
     await rm(fixture.root, { recursive: true, force: true })
   }
 })

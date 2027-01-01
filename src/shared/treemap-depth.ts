@@ -14,7 +14,7 @@ export interface VisibleDepth {
   wrapper: boolean
 }
 
-const TERMINAL_CATEGORIES = new Set(['game', 'application', 'mod-tool'])
+const TERMINAL_CATEGORIES = new Set(['game', 'application', 'mod-tool', 'developer'])
 const SYSTEM_FOLDER_NAMES = new Set(['appdata', 'windows', 'programdata', 'users'])
 const CONTAINER_FOLDER_NAMES = new Set([
   'program files',

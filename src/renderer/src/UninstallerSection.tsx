@@ -306,6 +306,7 @@ export default function UninstallerSection({
     }> = [
       { key: 'game', label: t('Oyunlar'), applications: [], color: '#a3e635' },
       { key: 'mod', label: t('Modlar ve araçlar'), applications: [], color: '#c084fc' },
+      { key: 'developer', label: t('Kodlama ve geliştirici araçları'), applications: [], color: '#22d3ee' },
       { key: 'microsoft', label: t('Microsoft bileşenleri'), applications: [], color: '#38bdf8' },
       { key: 'desktop-application', label: t('Uygulamalar'), applications: [], color: '#34d399' },
       { key: 'large', label: t('Büyük öğeler'), applications: [], color: '#fb923c' }
@@ -903,6 +904,7 @@ export default function UninstallerSection({
           [
             ['all', t('Tümü')],
             ['game', t('Oyunlar')],
+            ['developer', t('Kodlama ve geliştirici araçları')],
             ['desktop-application', t('Masaüstü uygulamaları')],
             ['microsoft', t('Microsoft bileşenleri')],
             ['mod', t('Modlar / araçlar')]
@@ -1444,6 +1446,8 @@ function getCategoryLabel(category: InstalledApplication['category']): string {
       return 'Microsoft'
     case 'mod':
       return t('Mod / Araç')
+    case 'developer':
+      return t('Kodlama / Geliştirici')
     case 'desktop-application':
       return t('Masaüstü uygulaması')
   }
@@ -1678,7 +1682,9 @@ export const ApplicationIcon = memo(function ApplicationIcon({
           ? 'MS'
           : category === 'mod'
             ? t('MOD')
-            : name.trim().slice(0, 2).toLocaleUpperCase(getIntlLocale()) || t('UY')
+            : category === 'developer'
+              ? 'DEV'
+              : name.trim().slice(0, 2).toLocaleUpperCase(getIntlLocale()) || t('UY')
   return (
     <span
       className={`${sizeClass} relative shrink-0 overflow-hidden rounded-xl border border-white/10 bg-canvas shadow-sm`}

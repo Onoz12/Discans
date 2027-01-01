@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type {
+  DeveloperStorageItem,
   DiskStorageNode,
   LargeFileItem,
   StorageCategory,
@@ -206,6 +207,7 @@ export async function classifyStorageInWorker(
     const applicationSizes = message.applicationSizes as Record<string, number>
     const applicationAllocatedSizes = message.applicationAllocatedSizes as Record<string, number>
     const unknownFolders = message.unknownFolders as StorageFolderSummary[]
+    const developerItems = (message.developerItems as DeveloperStorageItem[] | undefined) ?? []
     const largeFiles = message.largeFiles as LargeFileItem[]
 
     return {
@@ -215,7 +217,8 @@ export async function classifyStorageInWorker(
         categoryBytes,
         applicationSizes,
         applicationAllocatedSizes,
-        unknownFolders
+        unknownFolders,
+        developerItems
       }
     }
   } finally {

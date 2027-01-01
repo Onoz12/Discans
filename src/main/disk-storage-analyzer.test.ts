@@ -190,6 +190,19 @@ test('classifyInstalledSoftware groups registry entries into requested categorie
   assert.equal(classifyInstalledSoftware('Desktop Editor', 'Example Inc.', 'C:\\Apps\\Editor'), 'desktop-application')
   assert.equal(classifyInstalledSoftware('Discord', 'Discord Inc.', 'C:\\Program Files\\Discord'), 'desktop-application')
   assert.equal(classifyInstalledSoftware('Intel Graphics Driver', 'Intel Corporation', 'C:\\Program Files\\Intel Corporation'), 'desktop-application')
+  assert.equal(classifyInstalledSoftware('T3 Code', 'T3', 'C:\\Users\\User\\AppData\\Local\\Programs\\t3code'), 'developer')
+  assert.equal(classifyInstalledSoftware('Duskbot', 'Dusk', 'C:\\Users\\User\\AppData\\Local\\duskbot'), 'developer')
+  assert.equal(classifyInstalledSoftware('Grokbot', 'xAI', 'C:\\Users\\User\\AppData\\Local\\grokbot'), 'developer')
+  assert.equal(classifyInstalledSoftware('Grok Build', 'xAI', 'C:\\Users\\User\\.grok'), 'developer')
+  assert.equal(classifyInstalledSoftware('Claude Code', 'Anthropic', 'C:\\Users\\User\\.claude'), 'developer')
+  assert.equal(classifyInstalledSoftware('Cursor', 'Anysphere', 'C:\\Users\\User\\AppData\\Local\\Programs\\Cursor'), 'developer')
+  assert.equal(classifyInstalledSoftware('Windsurf', 'Codeium', 'C:\\Users\\User\\AppData\\Local\\Programs\\Windsurf'), 'developer')
+  assert.equal(classifyInstalledSoftware('Android Studio', 'Google LLC', 'C:\\Program Files\\Android\\Android Studio'), 'developer')
+  assert.equal(classifyInstalledSoftware('Microsoft Visual Studio Code', 'Microsoft Corporation', 'C:\\Users\\User\\AppData\\Local\\Programs\\Microsoft VS Code'), 'developer')
+  assert.equal(classifyInstalledSoftware('Visual Studio Community 2022', 'Microsoft Corporation', 'C:\\Program Files\\Microsoft Visual Studio\\2022\\Community'), 'developer')
+  assert.equal(classifyInstalledSoftware('Microsoft Visual C++ 2015-2022 Redistributable', 'Microsoft Corporation', ''), 'microsoft')
+  assert.equal(classifyInstalledSoftware('Ollama', 'Ollama Inc.', 'C:\\Users\\User\\AppData\\Local\\Programs\\Ollama'), 'developer')
+  assert.equal(classifyInstalledSoftware('PyCharm 2025.1', 'JetBrains s.r.o.', 'C:\\Program Files\\JetBrains\\PyCharm'), 'developer')
 })
 
 test('listDiskStorageLocations returns usable disk locations with capacity data', async () => {
@@ -657,6 +670,7 @@ test('scanDiskStorage aggregates category byte totals for breakdown bar', async 
       application: 0,
       microsoft: 0,
       modTool: 0,
+      developer: 0,
       document: 3,
       media: 2,
       other: 13

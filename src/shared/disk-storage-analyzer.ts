@@ -12,11 +12,43 @@ export type StorageCategory =
   | 'application'
   | 'microsoft'
   | 'mod-tool'
+  | 'developer'
   | 'document'
   | 'media'
   | 'other'
 
-export type BreakdownCategory = 'game' | 'application' | 'document' | 'media' | 'other'
+export type BreakdownCategory =
+  | 'game'
+  | 'application'
+  | 'developer'
+  | 'document'
+  | 'media'
+  | 'other'
+
+export type DeveloperItemKind =
+  | 'coding-agent'
+  | 'ide-editor'
+  | 'android-mobile'
+  | 'build-cache'
+  | 'sdk-toolchain'
+  | 'ai-model-cache'
+
+export type DeveloperItemSafety =
+  | 'safe-cache'
+  | 'review-data'
+  | 'caution-runtime'
+
+export interface DeveloperStorageItem {
+  id: string
+  name: string
+  path: string
+  sizeBytes: number
+  allocatedSizeBytes?: number
+  kind: DeveloperItemKind
+  safety: DeveloperItemSafety
+  toolName: string
+  reasonKey: string
+}
 
 export interface DiskStorageNode {
   name: string
@@ -39,6 +71,7 @@ export interface StorageCategoryTotals {
   application: number
   microsoft: number
   modTool: number
+  developer: number
   document: number
   media: number
   other: number
@@ -53,9 +86,10 @@ export interface DiskStorageResult {
   skippedCount: number
   skippedItems: DiskStorageSkippedItem[]
   truncated: boolean
-  inventoryClassificationVersion?: 2
+  inventoryClassificationVersion?: 2 | 3
   largeFileThresholdMb?: LargeFileThresholdMb
   largeFiles?: LargeFileItem[]
+  developerItems?: DeveloperStorageItem[]
   categoryBytes: StorageCategoryTotals
   applicationSizes?: Record<string, number>
   applicationAllocatedSizes?: Record<string, number>
@@ -167,6 +201,337 @@ export interface StorageInventoryClassification {
   applicationSizes: Record<string, number>
   applicationAllocatedSizes: Record<string, number>
   unknownFolders: StorageFolderSummary[]
+  developerItems: DeveloperStorageItem[]
+}
+
+interface DeveloperMatchDescriptor {
+  kind: DeveloperItemKind
+  safety: DeveloperItemSafety
+  toolName: string
+  reasonKey: string
+}
+
+const DEVELOPER_REASON_KEYS = {
+  codingAgent: 'Kodlama ajanı verisi, oturum kayıtları veya önbellek.',
+  aiModel: 'Yerel yapay zeka model ağırlıkları veya önbelleği.',
+  androidSdk: 'Android SDK veya emülatör imaj dosyaları.',
+  androidCache: 'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.',
+  ideData: 'Kod editörü veya IDE yapılandırma ve önbellek klasörü.',
+  buildCache: 'Yeniden oluşturulabilir proje derleme veya paket önbelleği.',
+  sdkRuntime: 'Geliştirici araç zinciri, SDK veya konteyner disk alanı.'
+} as const
+
+const GRADLE_PROJECT_MARKERS = new Set([
+  'build.gradle',
+  'build.gradle.kts',
+  'settings.gradle',
+  'settings.gradle.kts',
+  'gradlew',
+  'gradlew.bat',
+  'androidmanifest.xml',
+  'pubspec.yaml'
+])
+
+const ANDROID_SDK_SUBDIRS = new Set(['platforms', 'build-tools', 'platform-tools'])
+
+const DOTNET_PROJECT_EXTENSIONS = ['.csproj', '.fsproj', '.vbproj', '.sln']
+
+const JS_BUILD_CACHE_NAMES = new Map<string, string>([
+  ['node_modules', 'Node.js Modules'],
+  ['.next', 'Next.js Build Cache'],
+  ['.nuxt', 'Nuxt Build Cache'],
+  ['.turbo', 'Turborepo Cache'],
+  ['.svelte-kit', 'SvelteKit Build Cache'],
+  ['.angular', 'Angular Cache'],
+  ['.parcel-cache', 'Parcel Cache'],
+  ['.vite', 'Vite Cache']
+])
+
+const PYTHON_CACHE_NAMES = new Map<string, string>([
+  ['__pycache__', 'Python Bytecode Cache'],
+  ['.pytest_cache', 'Pytest Cache'],
+  ['.mypy_cache', 'Mypy Cache'],
+  ['.ruff_cache', 'Ruff Cache']
+])
+
+const PATH_SUFFIX_RULES: Array<{
+  suffix: string[]
+  descriptor: DeveloperMatchDescriptor
+}> = [
+  // Coding agents (explicitly including T3 Code, Duskbot, Grokbot)
+  { suffix: ['.t3'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'T3 Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 't3code'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'T3 Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 't3code-v2'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'T3 Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 't3 code (alpha)'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'T3 Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'programs', 't3code'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'T3 Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 't3code-updater'], descriptor: { kind: 'coding-agent', safety: 'safe-cache', toolName: 'T3 Code Updater', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.duskbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Duskbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'dusk bot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Duskbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'duskbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Duskbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'duskbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Duskbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'dusk bot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Duskbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.grok'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Grokbot / Grok CLI', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.grokbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Grokbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'grokbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Grokbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'grokbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Grokbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.claude'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Claude Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'claude'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Claude Desktop / Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'anthropicclaude'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Claude Desktop / Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.codex'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenAI Codex', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.gemini'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Gemini CLI', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.antigravity'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Antigravity', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'antigravity'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Antigravity', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'programs', 'antigravity'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Antigravity', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.cursor'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Cursor', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'cursor'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Cursor', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'programs', 'cursor'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Cursor', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.windsurf'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Windsurf', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.codeium'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Windsurf / Codeium', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'windsurf'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Windsurf', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'programs', 'windsurf'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Windsurf', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.config', 'opencode'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenCode', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.local', 'share', 'opencode'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenCode', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'opencode'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenCode', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'ai.opencode.desktop'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenCode', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'block', 'goose'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Goose (Block)', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'goose-code'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Goose', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.openclaw'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenClaw', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.clawdbot'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Clawdbot', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'openclawtray'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenClaw', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'local', 'openclawtray'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'OpenClaw', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.aider'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Aider', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.continue'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Continue', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['globalstorage', 'saoudrizwan.claude-dev'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Cline', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['globalstorage', 'rooveterinaryinc.roo-cline'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Roo Code', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.kiro'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Kiro', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'kiro'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Kiro', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['.trae'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Trae', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  { suffix: ['appdata', 'roaming', 'trae'], descriptor: { kind: 'coding-agent', safety: 'review-data', toolName: 'Trae', reasonKey: DEVELOPER_REASON_KEYS.codingAgent } },
+  // Local AI model caches
+  { suffix: ['.ollama', 'models'], descriptor: { kind: 'ai-model-cache', safety: 'review-data', toolName: 'Ollama Models', reasonKey: DEVELOPER_REASON_KEYS.aiModel } },
+  { suffix: ['.lmstudio'], descriptor: { kind: 'ai-model-cache', safety: 'review-data', toolName: 'LM Studio', reasonKey: DEVELOPER_REASON_KEYS.aiModel } },
+  { suffix: ['.cache', 'lm-studio'], descriptor: { kind: 'ai-model-cache', safety: 'review-data', toolName: 'LM Studio', reasonKey: DEVELOPER_REASON_KEYS.aiModel } },
+  { suffix: ['.cache', 'huggingface'], descriptor: { kind: 'ai-model-cache', safety: 'review-data', toolName: 'Hugging Face Cache', reasonKey: DEVELOPER_REASON_KEYS.aiModel } },
+  { suffix: ['.cache', 'torch'], descriptor: { kind: 'ai-model-cache', safety: 'review-data', toolName: 'PyTorch Cache', reasonKey: DEVELOPER_REASON_KEYS.aiModel } },
+  { suffix: ['.cache', 'whisper'], descriptor: { kind: 'ai-model-cache', safety: 'review-data', toolName: 'Whisper Cache', reasonKey: DEVELOPER_REASON_KEYS.aiModel } },
+  // Android & mobile SDKs / caches
+  { suffix: ['appdata', 'local', 'android', 'sdk'], descriptor: { kind: 'android-mobile', safety: 'review-data', toolName: 'Android SDK', reasonKey: DEVELOPER_REASON_KEYS.androidSdk } },
+  { suffix: ['.android', 'avd'], descriptor: { kind: 'android-mobile', safety: 'review-data', toolName: 'Android Emulator AVDs', reasonKey: DEVELOPER_REASON_KEYS.androidSdk } },
+  { suffix: ['.gradle', 'caches'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Gradle Cache', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  { suffix: ['.gradle', 'wrapper', 'dists'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Gradle Wrapper Distributions', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  { suffix: ['.gradle', 'daemon'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Gradle Daemon Logs', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  { suffix: ['.android', 'build-cache'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Android Build Cache', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  { suffix: ['.android', 'cache'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Android Cache', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  { suffix: ['appdata', 'local', 'pub', 'cache'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Flutter / Dart Pub Cache', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  { suffix: ['.pub-cache'], descriptor: { kind: 'android-mobile', safety: 'safe-cache', toolName: 'Flutter / Dart Pub Cache', reasonKey: DEVELOPER_REASON_KEYS.androidCache } },
+  // IDEs & coding editors
+  { suffix: ['.vscode'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'VS Code Extensions', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  { suffix: ['.vscode-insiders'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'VS Code Insiders', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  { suffix: ['appdata', 'roaming', 'code'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'VS Code', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  { suffix: ['appdata', 'local', 'jetbrains'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'JetBrains IDEs', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  { suffix: ['appdata', 'roaming', 'jetbrains'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'JetBrains IDEs', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  { suffix: ['appdata', 'local', 'zed'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'Zed Editor', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  { suffix: ['appdata', 'roaming', 'zed'], descriptor: { kind: 'ide-editor', safety: 'review-data', toolName: 'Zed Editor', reasonKey: DEVELOPER_REASON_KEYS.ideData } },
+  // Global package & build caches
+  { suffix: ['appdata', 'local', 'npm-cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'npm Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['appdata', 'roaming', 'npm-cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'npm Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.npm'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'npm Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['appdata', 'local', 'pnpm', 'store'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'pnpm Store', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.pnpm-store'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'pnpm Store', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['appdata', 'local', 'yarn', 'cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Yarn Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.yarn', 'cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Yarn Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.bun', 'install', 'cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Bun Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['appdata', 'local', 'pip', 'cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'pip Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['appdata', 'local', 'uv', 'cache'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'uv Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.cache', 'pip'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'pip Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.cache', 'uv'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'uv Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.cargo', 'registry'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Cargo Registry Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.cargo', 'git'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Cargo Git Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.nuget', 'packages'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'NuGet Package Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['.m2', 'repository'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Maven Repository Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  { suffix: ['go', 'pkg', 'mod'], descriptor: { kind: 'build-cache', safety: 'safe-cache', toolName: 'Go Module Cache', reasonKey: DEVELOPER_REASON_KEYS.buildCache } },
+  // SDKs, toolchains & containers
+  { suffix: ['.rustup'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'Rustup Toolchains', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['.nvm'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'nvm', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['.fnm'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'fnm', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['.volta'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'Volta', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['.pyenv'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'pyenv', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['miniconda3'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'Miniconda', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['anaconda3'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'Anaconda', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } },
+  { suffix: ['appdata', 'local', 'docker'], descriptor: { kind: 'sdk-toolchain', safety: 'caution-runtime', toolName: 'Docker Desktop Data', reasonKey: DEVELOPER_REASON_KEYS.sdkRuntime } }
+]
+
+function hasPathSuffix(segments: readonly string[], suffix: readonly string[]): boolean {
+  if (segments.length < suffix.length) return false
+  const offset = segments.length - suffix.length
+  for (let index = 0; index < suffix.length; index += 1) {
+    if (segments[offset + index] !== suffix[index]) return false
+  }
+  return true
+}
+
+function matchDeveloperDirectory(
+  node: DiskStorageNode,
+  parent: DiskStorageNode | null
+): DeveloperMatchDescriptor | null {
+  if (node.type !== 'directory' || node.sizeBytes <= 0) return null
+  const segments = comparablePath(node.path).split('\\')
+  const name = segments.at(-1) ?? ''
+  const parentName = segments.at(-2) ?? ''
+
+  for (const rule of PATH_SUFFIX_RULES) {
+    if (hasPathSuffix(segments, rule.suffix)) return rule.descriptor
+  }
+
+  if (
+    (parentName === 'google' && name.startsWith('androidstudio')) &&
+    segments.length >= 4 &&
+    segments.at(-4) === 'appdata' &&
+    (segments.at(-3) === 'local' || segments.at(-3) === 'roaming')
+  ) {
+    return {
+      kind: 'ide-editor',
+      safety: 'review-data',
+      toolName: 'Android Studio',
+      reasonKey: DEVELOPER_REASON_KEYS.ideData
+    }
+  }
+
+  const childNames = new Set(
+    node.children.map((child) => child.name.toLocaleLowerCase('en-US'))
+  )
+  const siblingNames = parent
+    ? new Set(parent.children.map((child) => child.name.toLocaleLowerCase('en-US')))
+    : new Set<string>()
+
+  if (
+    name === 'sdk' &&
+    parentName === 'android' &&
+    [...ANDROID_SDK_SUBDIRS].some((entry) => childNames.has(entry))
+  ) {
+    return {
+      kind: 'android-mobile',
+      safety: 'review-data',
+      toolName: 'Android SDK',
+      reasonKey: DEVELOPER_REASON_KEYS.androidSdk
+    }
+  }
+
+  if (name === '.dart_tool' || name === '.expo') {
+    return {
+      kind: 'android-mobile',
+      safety: 'safe-cache',
+      toolName: name === '.expo' ? 'Expo Cache' : 'Dart / Flutter Cache',
+      reasonKey: DEVELOPER_REASON_KEYS.androidCache
+    }
+  }
+
+  if (
+    (name === '.gradle' || name === '.cxx' || name === 'build') &&
+    [...GRADLE_PROJECT_MARKERS].some((marker) => siblingNames.has(marker))
+  ) {
+    return {
+      kind: 'android-mobile',
+      safety: 'safe-cache',
+      toolName: name === '.cxx' ? 'Android Native Build (.cxx)' : 'Android / Gradle Build Output',
+      reasonKey: DEVELOPER_REASON_KEYS.androidCache
+    }
+  }
+
+  const jsTool = JS_BUILD_CACHE_NAMES.get(name)
+  if (jsTool) {
+    return {
+      kind: 'build-cache',
+      safety: 'safe-cache',
+      toolName: jsTool,
+      reasonKey: DEVELOPER_REASON_KEYS.buildCache
+    }
+  }
+
+  const pythonTool = PYTHON_CACHE_NAMES.get(name)
+  if (pythonTool) {
+    return {
+      kind: 'build-cache',
+      safety: 'safe-cache',
+      toolName: pythonTool,
+      reasonKey: DEVELOPER_REASON_KEYS.buildCache
+    }
+  }
+
+  if (name === 'target' && siblingNames.has('cargo.toml')) {
+    return {
+      kind: 'build-cache',
+      safety: 'safe-cache',
+      toolName: 'Rust Build Target',
+      reasonKey: DEVELOPER_REASON_KEYS.buildCache
+    }
+  }
+
+  if (
+    (name === 'bin' || name === 'obj') &&
+    [...siblingNames].some((sibling) =>
+      DOTNET_PROJECT_EXTENSIONS.some((ext) => sibling.endsWith(ext))
+    )
+  ) {
+    return {
+      kind: 'build-cache',
+      safety: 'safe-cache',
+      toolName: '.NET Build Output',
+      reasonKey: DEVELOPER_REASON_KEYS.buildCache
+    }
+  }
+
+  if (
+    (name === '.venv' || name === 'venv') &&
+    (childNames.has('pyvenv.cfg') || childNames.has('scripts'))
+  ) {
+    return {
+      kind: 'build-cache',
+      safety: 'safe-cache',
+      toolName: 'Python Virtualenv',
+      reasonKey: DEVELOPER_REASON_KEYS.buildCache
+    }
+  }
+
+  return null
+}
+
+function collectDeveloperStorageItems(
+  nodes: readonly DiskStorageNode[]
+): { items: DeveloperStorageItem[]; matchedPaths: Set<string> } {
+  const items: DeveloperStorageItem[] = []
+  const matchedPaths = new Set<string>()
+  const pending: Array<{ node: DiskStorageNode; parent: DiskStorageNode | null }> = nodes.map(
+    (node) => ({ node, parent: null })
+  )
+  while (pending.length > 0) {
+    const current = pending.pop()
+    if (!current || current.node.type !== 'directory') continue
+    const match = matchDeveloperDirectory(current.node, current.parent)
+    if (match) {
+      const normalized = comparablePath(current.node.path)
+      matchedPaths.add(normalized)
+      items.push({
+        id: `dev:${normalized}`,
+        name: current.node.name,
+        path: current.node.path,
+        sizeBytes: current.node.sizeBytes,
+        allocatedSizeBytes: current.node.allocatedSizeBytes,
+        kind: match.kind,
+        safety: match.safety,
+        toolName: match.toolName,
+        reasonKey: match.reasonKey
+      })
+      continue
+    }
+    for (const child of current.node.children) {
+      if (child.type === 'directory') {
+        pending.push({ node: child, parent: current.node })
+      }
+    }
+  }
+  items.sort((left, right) => right.sizeBytes - left.sizeBytes || left.name.localeCompare(right.name))
+  return { items, matchedPaths }
 }
 
 function normalizeLargeFilePath(filePath: string): string {
@@ -259,6 +624,8 @@ function applicationCategory(category: InstalledApplication['category']): Storag
       return 'mod-tool'
     case 'microsoft':
       return 'microsoft'
+    case 'developer':
+      return 'developer'
     case 'desktop-application':
       return 'application'
   }
@@ -356,6 +723,7 @@ export function classifyStorageInventory(
     application: 0,
     microsoft: 0,
     modTool: 0,
+    developer: 0,
     document: 0,
     media: 0,
     other: 0
@@ -363,11 +731,24 @@ export function classifyStorageInventory(
   const applicationSizes: Record<string, number> = {}
   const applicationAllocatedSizes: Record<string, number> = {}
   const applicationIndex = createApplicationPathIndex(applications)
+  const { items: developerItems, matchedPaths: developerPaths } =
+    collectDeveloperStorageItems(nodes)
   const normalizedLargeFilePaths = new Set(
     [...largeFilePaths].map((filePath) => normalizeLargeFilePath(filePath))
   )
+  const isInsideDeveloperPath = (filePath: string): boolean => {
+    if (developerPaths.size === 0) return false
+    let current = comparablePath(filePath)
+    while (true) {
+      if (developerPaths.has(current)) return true
+      const sep = current.lastIndexOf('\\')
+      if (sep <= 0) return false
+      current = current.slice(0, sep)
+    }
+  }
   const directoryTotals = new Map<DiskStorageNode, StorageCategoryTotals>()
   const directoryHasApplication = new Map<DiskStorageNode, boolean>()
+  const directoryHasDeveloper = new Map<DiskStorageNode, boolean>()
   const ordered: DiskStorageNode[] = []
   const pending = [...nodes]
   while (pending.length > 0) {
@@ -378,13 +759,18 @@ export function classifyStorageInventory(
   }
   for (const node of ordered.reverse()) {
     if (node.type === 'file') {
-      const classification = classifyStorageFileWithIndex(
+      const baseClassification = classifyStorageFileWithIndex(
         node.path,
         applicationIndex,
         normalizedLargeFilePaths
       )
+      const classification =
+        baseClassification.applicationId === null && isInsideDeveloperPath(node.path)
+          ? { category: 'developer' as StorageCategory, applicationId: null }
+          : baseClassification
       categoriesByPath.set(node.path, classification.category)
       directoryHasApplication.set(node, classification.applicationId !== null)
+      directoryHasDeveloper.set(node, classification.category === 'developer')
       const key = classification.category === 'mod-tool' ? 'modTool' : classification.category
       categoryBytes[key] += node.sizeBytes
       if (classification.applicationId) {
@@ -401,6 +787,7 @@ export function classifyStorageInventory(
       application: 0,
       microsoft: 0,
       modTool: 0,
+      developer: 0,
       document: 0,
       media: 0,
       other: 0
@@ -423,6 +810,11 @@ export function classifyStorageInventory(
       node,
       node.children.some((child) => directoryHasApplication.get(child) === true)
     )
+    directoryHasDeveloper.set(
+      node,
+      developerPaths.has(comparablePath(node.path)) ||
+        node.children.some((child) => directoryHasDeveloper.get(child) === true)
+    )
     let dominantCategory: keyof StorageCategoryTotals = 'other'
     for (const [category, size] of Object.entries(totals) as Array<
       [keyof StorageCategoryTotals, number]
@@ -437,6 +829,7 @@ export function classifyStorageInventory(
   while (unknownPending.length > 0) {
     const node = unknownPending.pop()
     if (!node || node.type !== 'directory') continue
+    if (developerPaths.has(comparablePath(node.path))) continue
     const owned =
       classifyStorageFileWithIndex(node.path, applicationIndex).applicationId !== null
     const segments = comparablePath(node.path).split('\\')
@@ -444,6 +837,7 @@ export function classifyStorageInventory(
     if (
       !owned &&
       !directoryHasApplication.get(node) &&
+      !directoryHasDeveloper.get(node) &&
       !isUserProfile &&
       node.sizeBytes > UNKNOWN_FOLDER_THRESHOLD_BYTES &&
       !CONTAINER_DIRECTORY_NAMES.has(node.name.toLocaleLowerCase('en-US'))
@@ -466,7 +860,8 @@ export function classifyStorageInventory(
     categoryBytes,
     applicationSizes,
     applicationAllocatedSizes,
-    unknownFolders: unknownFolders.sort((left, right) => right.sizeBytes - left.sizeBytes)
+    unknownFolders: unknownFolders.sort((left, right) => right.sizeBytes - left.sizeBytes),
+    developerItems
   }
 }
 
@@ -483,6 +878,7 @@ export function summarizeDiskStorageFiles(
     application: createSummary(),
     microsoft: createSummary(),
     'mod-tool': createSummary(),
+    developer: createSummary(),
     document: createSummary(),
     media: createSummary(),
     other: createSummary()
@@ -666,6 +1062,7 @@ export function removeDiskStoragePathLocally(
       applicationSizes: classification.applicationSizes,
       applicationAllocatedSizes: classification.applicationAllocatedSizes,
       unknownFolders: classification.unknownFolders,
+      developerItems: classification.developerItems,
       largeFiles
     }
   }

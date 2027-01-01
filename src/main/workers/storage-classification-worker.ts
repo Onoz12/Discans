@@ -98,7 +98,8 @@ async function sendResult(): Promise<void> {
     categoryBytes: classification.categoryBytes,
     applicationSizes: classification.applicationSizes,
     applicationAllocatedSizes: classification.applicationAllocatedSizes,
-    unknownFolders: classification.unknownFolders
+    unknownFolders: classification.unknownFolders,
+    developerItems: classification.developerItems
   })
 }
 

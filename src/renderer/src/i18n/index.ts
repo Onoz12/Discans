@@ -3238,6 +3238,155 @@ Object.assign(ru, {
   'Tam tarama: {time}': 'Последнее полное сканирование: {time}'
 })
 
+Object.assign(en, {
+  'Kodlama ve geliştirici araçları': 'Coding & developer tools',
+  'Kodlama / Geliştirici': 'Coding / Developer',
+  'Kurulu geliştirici yazılımı': 'Installed developer software',
+  'Kodlama ajanları': 'Coding agents',
+  'Android ve mobil': 'Android & mobile',
+  'Derleme önbellekleri': 'Build caches',
+  'IDE ve uygulamalar': 'IDEs & apps',
+  'Yapay zeka modelleri ve SDK': 'AI models & SDKs',
+  'Güvenli önbellek': 'Safe cache',
+  'Veriyi kontrol et': 'Review data',
+  'Dikkat: araç zinciri': 'Caution: toolchain',
+  'Bu filtrede gösterilecek geliştirici öğesi yok.': 'No developer items match this filter.',
+  'Kodlama ajanı verisi, oturum kayıtları veya önbellek.':
+    'Coding agent data, session logs, or cache.',
+  'Yerel yapay zeka model ağırlıkları veya önbelleği.':
+    'Local AI model weights or cache.',
+  'Android SDK veya emülatör imaj dosyaları.':
+    'Android SDK or emulator image files.',
+  'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.':
+    'Rebuildable Android, Gradle, or mobile build cache.',
+  'Kod editörü veya IDE yapılandırma ve önbellek klasörü.':
+    'Code editor or IDE configuration and cache folder.',
+  'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
+    'Rebuildable project build or package cache.',
+  'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
+    'Developer toolchain, SDK, or container disk data.'
+})
+
+Object.assign(de, {
+  'Kodlama ve geliştirici araçları': 'Coding- und Entwicklertools',
+  'Kodlama / Geliştirici': 'Coding / Entwickler',
+  'Kurulu geliştirici yazılımı': 'Installierte Entwicklersoftware',
+  'Kodlama ajanları': 'Coding-Agenten',
+  'Android ve mobil': 'Android & Mobil',
+  'Derleme önbellekleri': 'Build-Caches',
+  'IDE ve uygulamalar': 'IDEs & Apps',
+  'Yapay zeka modelleri ve SDK': 'KI-Modelle & SDKs',
+  'Güvenli önbellek': 'Sicherer Cache',
+  'Veriyi kontrol et': 'Daten prüfen',
+  'Dikkat: araç zinciri': 'Achtung: Toolchain',
+  'Bu filtrede gösterilecek geliştirici öğesi yok.':
+    'Keine Entwicklereinträge entsprechen diesem Filter.',
+  'Kodlama ajanı verisi, oturum kayıtları veya önbellek.':
+    'Daten, Sitzungsprotokolle oder Cache eines Coding-Agenten.',
+  'Yerel yapay zeka model ağırlıkları veya önbelleği.':
+    'Lokale KI-Modellgewichte oder Cache.',
+  'Android SDK veya emülatör imaj dosyaları.':
+    'Android-SDK- oder Emulator-Imagedateien.',
+  'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.':
+    'Wiederherstellbarer Android-, Gradle- oder Mobil-Build-Cache.',
+  'Kod editörü veya IDE yapılandırma ve önbellek klasörü.':
+    'Konfigurations- und Cache-Ordner eines Code-Editors oder einer IDE.',
+  'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
+    'Wiederherstellbarer Projekt-Build- oder Paket-Cache.',
+  'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
+    'Entwickler-Toolchain-, SDK- oder Container-Speicherplatz.'
+})
+
+Object.assign(es, {
+  'Kodlama ve geliştirici araçları': 'Herramientas de programación y desarrollo',
+  'Kodlama / Geliştirici': 'Programación / Desarrollo',
+  'Kurulu geliştirici yazılımı': 'Software de desarrollo instalado',
+  'Kodlama ajanları': 'Agentes de programación',
+  'Android ve mobil': 'Android y móvil',
+  'Derleme önbellekleri': 'Cachés de compilación',
+  'IDE ve uygulamalar': 'IDEs y aplicaciones',
+  'Yapay zeka modelleri ve SDK': 'Modelos de IA y SDK',
+  'Güvenli önbellek': 'Caché segura',
+  'Veriyi kontrol et': 'Revisar datos',
+  'Dikkat: araç zinciri': 'Precaución: herramientas',
+  'Bu filtrede gösterilecek geliştirici öğesi yok.':
+    'Ningún elemento de desarrollo coincide con este filtro.',
+  'Kodlama ajanı verisi, oturum kayıtları veya önbellek.':
+    'Datos, registros de sesión o caché de un agente de programación.',
+  'Yerel yapay zeka model ağırlıkları veya önbelleği.':
+    'Pesos o caché de modelos de IA locales.',
+  'Android SDK veya emülatör imaj dosyaları.':
+    'Archivos del SDK de Android o imágenes de emulador.',
+  'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.':
+    'Caché regenerable de Android, Gradle o compilación móvil.',
+  'Kod editörü veya IDE yapılandırma ve önbellek klasörü.':
+    'Carpeta de configuración y caché de un editor de código o IDE.',
+  'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
+    'Caché regenerable de compilación de proyecto o paquetes.',
+  'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
+    'Espacio de disco de SDK, cadena de herramientas o contenedores.'
+})
+
+Object.assign(fr, {
+  'Kodlama ve geliştirici araçları': 'Outils de code et développement',
+  'Kodlama / Geliştirici': 'Code / Développement',
+  'Kurulu geliştirici yazılımı': 'Logiciel de développement installé',
+  'Kodlama ajanları': 'Agents de code',
+  'Android ve mobil': 'Android et mobile',
+  'Derleme önbellekleri': 'Caches de build',
+  'IDE ve uygulamalar': 'IDE et applications',
+  'Yapay zeka modelleri ve SDK': 'Modèles d’IA et SDK',
+  'Güvenli önbellek': 'Cache sûr',
+  'Veriyi kontrol et': 'Vérifier les données',
+  'Dikkat: araç zinciri': 'Attention : chaîne d’outils',
+  'Bu filtrede gösterilecek geliştirici öğesi yok.':
+    'Aucun élément développeur ne correspond à ce filtre.',
+  'Kodlama ajanı verisi, oturum kayıtları veya önbellek.':
+    'Données, journaux de session ou cache d’un agent de code.',
+  'Yerel yapay zeka model ağırlıkları veya önbelleği.':
+    'Poids ou cache de modèles d’IA locaux.',
+  'Android SDK veya emülatör imaj dosyaları.':
+    'Fichiers du SDK Android ou images d’émulateur.',
+  'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.':
+    'Cache Android, Gradle ou mobile reconstructible.',
+  'Kod editörü veya IDE yapılandırma ve önbellek klasörü.':
+    'Dossier de configuration et de cache d’un éditeur de code ou IDE.',
+  'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
+    'Cache de build projet ou de paquets reconstructible.',
+  'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
+    'Espace disque de chaîne d’outils, SDK ou conteneur.'
+})
+
+Object.assign(ru, {
+  'Kodlama ve geliştirici araçları': 'Инструменты разработки и кода',
+  'Kodlama / Geliştirici': 'Разработка / Код',
+  'Kurulu geliştirici yazılımı': 'Установленное ПО для разработки',
+  'Kodlama ajanları': 'ИИ-агенты для кода',
+  'Android ve mobil': 'Android и мобильная разработка',
+  'Derleme önbellekleri': 'Кэши сборки',
+  'IDE ve uygulamalar': 'IDE и приложения',
+  'Yapay zeka modelleri ve SDK': 'Модели ИИ и SDK',
+  'Güvenli önbellek': 'Безопасный кэш',
+  'Veriyi kontrol et': 'Проверить данные',
+  'Dikkat: araç zinciri': 'Осторожно: инструментарий',
+  'Bu filtrede gösterilecek geliştirici öğesi yok.':
+    'Нет элементов разработки для этого фильтра.',
+  'Kodlama ajanı verisi, oturum kayıtları veya önbellek.':
+    'Данные, журналы сессий или кэш ИИ-агента для кода.',
+  'Yerel yapay zeka model ağırlıkları veya önbelleği.':
+    'Локальные веса ИИ-моделей или их кэш.',
+  'Android SDK veya emülatör imaj dosyaları.':
+    'Файлы Android SDK или образы эмуляторов.',
+  'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.':
+    'Восстанавливаемый кэш сборки Android, Gradle или мобильных проектов.',
+  'Kod editörü veya IDE yapılandırma ve önbellek klasörü.':
+    'Папка настроек и кэша редактора кода или IDE.',
+  'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
+    'Восстанавливаемый кэш сборки проекта или пакетов.',
+  'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
+    'Данные инструментария разработчика, SDK или контейнеров.'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {

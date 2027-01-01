@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -15,9 +15,9 @@ test('folder state detects added and removed entries', async () => {
       fileCount: 1,
       folderCount: 0
     })
+    assert.equal(saved.rootPath, await realpath(root))
     assert.equal(saved.totalBytes, 3)
     assert.equal(saved.fileCount, 1)
-    assert.equal(saved.rootPath, root)
 
     const unchanged = await probeDiskStorageFolderState(root)
     assert.equal(hasDiskStorageFolderStateChanged(saved, unchanged), false)

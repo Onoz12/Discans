@@ -8,6 +8,7 @@ import {
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { TempCleanResult } from '../../shared/quick-cleaner'
+import type { SafeCacheCleanResult } from '../../shared/cache-cleaner'
 import {
   hasDiskStorageFolderStateChanged,
   type DiskStorageFolderState
@@ -29,6 +30,7 @@ import MigratorSection from './MigratorSection'
 import ModuleErrorBoundary from './ModuleErrorBoundary'
 import UninstallerSection from './UninstallerSection'
 import QuarantineSection from './QuarantineSection'
+import SafeCacheCleanerModal from './SafeCacheCleanerModal'
 import SettingsSection from './SettingsSection'
 import FeedbackWidget, { ReportableError } from './FeedbackWidget'
 import ActivityIndicator from './ActivityIndicator'
@@ -99,6 +101,7 @@ export default function App() {
   const [dashboardResult, setDashboardResult] = useState<DiskStorageResult | null>(null)
   const [cachedSnapshot, setCachedSnapshot] = useState<CachedDiskSnapshot | null>(null)
   const [quickActionBusy, setQuickActionBusy] = useState(false)
+  const [safeCachesOpen, setSafeCachesOpen] = useState(false)
   const [tempUndoId, setTempUndoId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -622,6 +625,77 @@ export default function App() {
     }
   }
 
+  async function handleSafeCachesCleaned(result: SafeCacheCleanResult) {
+    announceQuarantineChanged()
+    if (result.undoId) setTempUndoId(result.undoId)
+    if (result.cleanedPaths.length > 0 && cachedSnapshot) {
+      const applications = await window.uninstaller
+        ?.listInstalledApplications()
+        .then((response) => response.applications)
+        .catch(() => [])
+      const batchUpdate = removeDiskStoragePathsLocally(
+        cachedSnapshot.result,
+        result.cleanedPaths,
+        applications
+      )
+      if (batchUpdate.removedNodes.length > 0) {
+        const nextFileSummaries = summarizeDiskStorageFiles(batchUpdate.result.children)
+        const [probedState, driveSpace] = await Promise.all([
+          window.diskStorageAnalyzer
+            ?.probeFolderState?.(batchUpdate.result.rootPath)
+            .catch(() => undefined),
+          window.diskStorageAnalyzer
+            ?.getDriveSpace?.(batchUpdate.result.rootPath)
+            .catch(() => undefined)
+        ])
+        const syncedResult: DiskStorageResult = driveSpace
+          ? {
+              ...batchUpdate.result,
+              driveTotalBytes: driveSpace.driveTotalBytes,
+              driveFreeBytes: driveSpace.driveFreeBytes
+            }
+          : batchUpdate.result
+        const localUpdate: LocalRemovalUpdate = {
+          itemName: batchUpdate.removedNodes[0].name,
+          itemCount: batchUpdate.removedNodes.length,
+          sizeBytes: batchUpdate.removedNodes.reduce((sum, node) => sum + node.sizeBytes, 0),
+          action: 'quarantined',
+          updatedAt: Date.now()
+        }
+        const nextFolderState: DiskStorageFolderState | undefined = probedState
+          ? {
+              ...probedState,
+              totalBytes: syncedResult.totalBytes,
+              fileCount: syncedResult.fileCount,
+              folderCount: syncedResult.folderCount
+            }
+          : cachedSnapshot.folderState
+        if (selectedDiskRef.current === cachedSnapshot.result.rootPath) {
+          handleScanResult(
+            syncedResult,
+            nextFileSummaries,
+            cachedSnapshot.modFolders,
+            false,
+            {
+              scannedAt: cachedSnapshot.scannedAt ?? cachedSnapshot.cachedAt,
+              folderState: nextFolderState
+            },
+            localUpdate
+          )
+        }
+      }
+    }
+    void refreshLocations()
+    if (result.cleanedCount > 0) {
+      const text = t('{count} öğe karantinaya alındı ({size})', {
+        count: result.cleanedCount,
+        size: formatBytes(result.cleanedBytes, settings.displaySizeUnit)
+      })
+      announceToast(text)
+      setMessage(text)
+    }
+  }
+
   async function handleRecycleBin() {
     const activityId = 'recycle-bin-cleanup'
     startActivity(activityId, t('Çöp Kutusu boşaltılıyor…'))
@@ -888,6 +962,13 @@ export default function App() {
             </button>
             <button
               className="button-secondary quick-action"
+              disabled={!desktopAvailable || quickActionBusy || scanBusy}
+              onClick={() => setSafeCachesOpen(true)}
+            >
+              {t('Güvenli Önbellekler')}
+            </button>
+            <button
+              className="button-secondary quick-action"
               disabled={!desktopAvailable || quickActionBusy}
               onClick={() => void handleRecycleBin()}
             >
@@ -1032,6 +1113,13 @@ export default function App() {
         )}
       </div>
     </main>
+    {safeCachesOpen && (
+      <SafeCacheCleanerModal
+        sizeUnit={settings.displaySizeUnit}
+        onClose={() => setSafeCachesOpen(false)}
+        onCleaned={(result) => void handleSafeCachesCleaned(result)}
+      />
+    )}
     <FeedbackWidget />
     <ActivityIndicator />
     {toasts.length > 0 && (

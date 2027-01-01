@@ -1,3 +1,5 @@
+import type { SafeCacheCleanResult, SafeCacheEntry } from './cache-cleaner'
+
 export interface TempFilePreview {
   name: string
   size: number
@@ -29,4 +31,6 @@ export interface QuickCleanerApi {
   discardTempScan(): Promise<void>
   undoTempCleanup(undoId: string): Promise<TempCleanResult>
   emptyRecycleBin(): Promise<'completed' | 'cancelled'>
+  scanSafeCaches?: () => Promise<SafeCacheEntry[]>
+  cleanSafeCaches?: (selectedIds: string[]) => Promise<SafeCacheCleanResult>
 }

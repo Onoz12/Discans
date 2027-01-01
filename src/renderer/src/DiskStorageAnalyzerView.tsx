@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
   removeDiskStoragePathLocally,
+  removeDiskStoragePathsLocally,
+  selectDuplicateRemovals,
   summarizeDiskStorageFiles,
   type DeveloperItemKind,
   type DeveloperItemSafety,
@@ -574,6 +576,98 @@ export default function DiskStorageAnalyzerView({
           : t('{count} öğe silindi ({size})', { count, size })
       )
     }
+  }
+
+  function applyBatchLocalRemoval(
+    itemPaths: string[],
+    status: 'quarantined' | 'deleted',
+    fallbackBytes: number
+  ): void {
+    if (itemPaths.length === 0) return
+    let removedCount = itemPaths.length
+    let removedBytes = fallbackBytes
+    let updatedLocally = false
+    if (result) {
+      const batchUpdate = removeDiskStoragePathsLocally(result, itemPaths, applications)
+      if (batchUpdate.removedNodes.length > 0 && batchUpdate.missedPaths.length === 0) {
+        updatedLocally = true
+        removedCount = batchUpdate.removedNodes.length
+        removedBytes = batchUpdate.removedNodes.reduce((sum, node) => sum + node.sizeBytes, 0)
+        const nextResult = batchUpdate.result
+        const nextFileSummaries = summarizeDiskStorageFiles(nextResult.children)
+        const localUpdate: LocalRemovalUpdate = {
+          itemName: batchUpdate.removedNodes[0].name,
+          itemCount: batchUpdate.removedNodes.length,
+          sizeBytes: removedBytes,
+          action: status,
+          updatedAt: Date.now()
+        }
+        const scannedAt = cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt ?? Date.now()
+        const syncSequence = ++localUpdateSequence.current
+        const activeRootPath = nextResult.rootPath
+
+        setResult(nextResult)
+        setDataStale(false)
+        setLastLocalUpdate(localUpdate)
+        setAncestors((current) => {
+          let children = nextResult.children
+          const next: DiskStorageNode[] = []
+          for (const ancestor of current) {
+            const replacement = children.find((node) => node.path === ancestor.path)
+            if (!replacement) break
+            next.push(replacement)
+            children = replacement.children
+          }
+          return next
+        })
+
+        void (async () => {
+          const [probedState, driveSpace] = await Promise.all([
+            window.diskStorageAnalyzer?.probeFolderState?.(activeRootPath).catch(() => undefined),
+            window.diskStorageAnalyzer?.getDriveSpace?.(activeRootPath).catch(() => undefined)
+          ])
+          if (syncSequence !== localUpdateSequence.current) return
+          const syncedResult: DiskStorageResult = driveSpace
+            ? {
+                ...nextResult,
+                driveTotalBytes: driveSpace.driveTotalBytes,
+                driveFreeBytes: driveSpace.driveFreeBytes
+              }
+            : nextResult
+          const nextFolderState: DiskStorageFolderState | undefined = probedState
+            ? {
+                ...probedState,
+                totalBytes: syncedResult.totalBytes,
+                fileCount: syncedResult.fileCount,
+                folderCount: syncedResult.folderCount
+              }
+            : undefined
+          setResult(syncedResult)
+          onResult(
+            syncedResult,
+            nextFileSummaries,
+            undefined,
+            false,
+            { scannedAt, folderState: nextFolderState },
+            localUpdate
+          )
+          void onRefreshLocations?.()
+        })()
+      } else {
+        onResult(result, undefined, undefined, true)
+        void onRefreshLocations?.()
+      }
+    }
+    if (!updatedLocally) {
+      setDataStale(true)
+      setLastLocalUpdate(null)
+    }
+    const size = formatBytes(removedBytes, settings.displaySizeUnit)
+    announceToast(
+      status === 'quarantined'
+        ? t('{count} öğe karantinaya alındı ({size})', { count: removedCount, size })
+        : t('{count} öğe silindi ({size})', { count: removedCount, size })
+    )
   }
 
   async function handleFindDuplicates() {
@@ -1357,16 +1451,41 @@ export default function DiskStorageAnalyzerView({
           onQuarantined={(file) =>
             applyLocalRemoval(file.path, 'quarantined', file.sizeBytes)
           }
+          onBatchQuarantined={(paths, totalBytes) =>
+            applyBatchLocalRemoval(paths, 'quarantined', totalBytes)
+          }
         />
       )}
       {duplicatesOpen && duplicateResult && (
         <DuplicatesModal
           result={duplicateResult}
+          scanId={scanId}
+          nodes={result?.children ?? []}
           sizeUnit={settings.displaySizeUnit}
           removingPath={duplicateRemovingPath}
           onQuarantine={(filePath, sizeBytes) =>
             void handleQuarantineDuplicate(filePath, sizeBytes)
           }
+          onBatchQuarantined={(removedPaths, totalBytes) => {
+            const removedSet = new Set(removedPaths.map((p) => p.toLocaleLowerCase('en-US')))
+            applyBatchLocalRemoval(removedPaths, 'quarantined', totalBytes)
+            setDuplicateResult((current) => {
+              if (!current) return current
+              const groups = current.groups
+                .map((group) => ({
+                  ...group,
+                  files: group.files.filter(
+                    (file) => !removedSet.has(file.toLocaleLowerCase('en-US'))
+                  )
+                }))
+                .filter((group) => group.files.length >= 2)
+              const totalWastedBytes = groups.reduce(
+                (total, group) => total + group.sizeBytes * (group.files.length - 1),
+                0
+              )
+              return { ...current, groups, totalWastedBytes }
+            })
+          }}
           onClose={() => setDuplicatesOpen(false)}
         />
       )}
@@ -1399,6 +1518,9 @@ export default function DiskStorageAnalyzerView({
           }}
           onItemRemoved={(item, status) =>
             item.path && applyLocalRemoval(item.path, status, item.sizeBytes)
+          }
+          onBatchRemoved={(paths, totalBytes) =>
+            applyBatchLocalRemoval(paths, 'quarantined', totalBytes)
           }
         />
       )}
@@ -1438,19 +1560,105 @@ export default function DiskStorageAnalyzerView({
   )
 }
 
+function buildModifiedByPath(nodes: readonly DiskStorageNode[]): Map<string, number> {
+  const map = new Map<string, number>()
+  const stack: DiskStorageNode[] = [...nodes]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    if (!node) continue
+    if (node.type === 'directory') {
+      for (const child of node.children) stack.push(child)
+    } else if (node.modifiedAt && node.modifiedAt > 0) {
+      map.set(node.path.replace(/\//g, '\\').replace(/[\\]+$/, '').toLocaleLowerCase('en-US'), node.modifiedAt)
+    }
+  }
+  return map
+}
+
 function DuplicatesModal({
   result,
+  scanId,
+  nodes,
   sizeUnit,
   removingPath,
   onQuarantine,
+  onBatchQuarantined,
   onClose
 }: {
   result: DuplicateScanResult
+  scanId: string | null
+  nodes: readonly DiskStorageNode[]
   sizeUnit: AppSettings['displaySizeUnit']
   removingPath: string | null
   onQuarantine: (filePath: string, sizeBytes: number) => void
+  onBatchQuarantined: (removedPaths: string[], totalBytes: number) => void
   onClose: () => void
 }) {
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const modifiedByPath = useMemo(() => buildModifiedByPath(nodes), [nodes])
+  const sizeByPath = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const group of result.groups) {
+      for (const file of group.files) map.set(file, group.sizeBytes)
+    }
+    return map
+  }, [result.groups])
+
+  const selectedBytes = useMemo(
+    () => [...selectedPaths].reduce((sum, filePath) => sum + (sizeByPath.get(filePath) ?? 0), 0),
+    [selectedPaths, sizeByPath]
+  )
+
+  function togglePath(filePath: string) {
+    setSelectedPaths((current) => {
+      const next = new Set(current)
+      if (next.has(filePath)) next.delete(filePath)
+      else next.add(filePath)
+      return next
+    })
+  }
+
+  function autoSelect(strategy: 'keep-newest' | 'keep-oldest') {
+    setSelectedPaths(new Set(selectDuplicateRemovals(result.groups, modifiedByPath, strategy)))
+  }
+
+  async function handleQuarantineSelected() {
+    if (!scanId || selectedPaths.size === 0 || batchBusy) return
+    const api = window.diskStorageAnalyzer
+    if (!api?.quarantineBatch) {
+      setError(t('Toplu karantina özelliği kullanılamıyor.'))
+      return
+    }
+    const activityId = createActivityId('duplicate-batch-quarantine')
+    startActivity(activityId, t('Öğe kaldırılıyor…'))
+    setBatchBusy(true)
+    setError('')
+    try {
+      const targets = [...selectedPaths]
+      const response = await api.quarantineBatch(scanId, targets, getNativeContextMenuLabels())
+      if (response.status === 'cancelled') return
+      if (response.removedPaths.length > 0) {
+        announceQuarantineChanged()
+        const removedBytes = response.removedPaths.reduce(
+          (sum, filePath) => sum + (sizeByPath.get(filePath) ?? 0),
+          0
+        )
+        onBatchQuarantined(response.removedPaths, removedBytes)
+        setSelectedPaths(new Set())
+      }
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      endActivity(activityId)
+      setBatchBusy(false)
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
@@ -1478,6 +1686,52 @@ function DuplicatesModal({
             ×
           </button>
         </header>
+        {result.groups.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-5 py-3">
+            <button
+              className="button-secondary px-3 text-xs"
+              type="button"
+              disabled={batchBusy}
+              onClick={() => autoSelect('keep-newest')}
+            >
+              {t('En yeniyi tut')}
+            </button>
+            <button
+              className="button-secondary px-3 text-xs"
+              type="button"
+              disabled={batchBusy}
+              onClick={() => autoSelect('keep-oldest')}
+            >
+              {t('En eskiyi tut')}
+            </button>
+            <button
+              className="button-secondary px-3 text-xs"
+              type="button"
+              disabled={batchBusy || selectedPaths.size === 0}
+              onClick={() => setSelectedPaths(new Set())}
+            >
+              {t('Seçimi temizle')}
+            </button>
+            <button
+              className="button-danger ml-auto px-3 text-xs"
+              type="button"
+              disabled={batchBusy || selectedPaths.size === 0 || !scanId}
+              onClick={() => void handleQuarantineSelected()}
+            >
+              {batchBusy
+                ? t('İşleniyor…')
+                : t('Seçilenleri karantinaya al ({count} · {size})', {
+                    count: selectedPaths.size.toLocaleString(getIntlLocale()),
+                    size: formatBytes(selectedBytes, sizeUnit)
+                  })}
+            </button>
+          </div>
+        )}
+        {error && (
+          <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
+            <ReportableError message={error} />
+          </p>
+        )}
         {result.groups.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">
             {t('Yinelenen dosya bulunamadı.')}
@@ -1496,10 +1750,18 @@ function DuplicatesModal({
                 <ul className="space-y-2">
                   {group.files.map((filePath) => (
                     <li key={filePath} className="flex items-center justify-between gap-3">
-                      <span className="min-w-0 break-all text-xs">{filePath}</span>
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0 accent-lime-400"
+                          checked={selectedPaths.has(filePath)}
+                          onChange={() => togglePath(filePath)}
+                        />
+                        <span className="min-w-0 break-all text-xs">{filePath}</span>
+                      </label>
                       <button
                         className="button-secondary shrink-0 px-3 text-xs"
-                        disabled={removingPath === filePath}
+                        disabled={removingPath === filePath || batchBusy}
                         onClick={() => onQuarantine(filePath, group.sizeBytes)}
                       >
                         {removingPath === filePath ? t('İşleniyor…') : t('Karantinaya Al')}
@@ -1521,6 +1783,8 @@ interface LargeFilesRowData {
   sizeUnit: AppSettings['displaySizeUnit']
   sizeBasis: AppSettings['displaySizeBasis']
   pendingPath: string | null
+  selectedPaths: ReadonlySet<string>
+  onToggleSelect: (filePath: string) => void
   onOpen: (file: LargeFileItem) => void
   onQuarantine: (file: LargeFileItem) => void
   onContextMenu: (file: LargeFileItem) => void
@@ -1556,14 +1820,23 @@ function LargeFilesRow({
       }}
     >
       <div className="flex h-full flex-col justify-center gap-1.5 rounded-lg px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium" title={file.name}>{file.name}</p>
-          <p className="truncate text-xs text-muted" title={file.folderPath}>
-            {t('Konum')}: {file.folderPath}
-          </p>
-          <p className="text-xs text-muted">
-            {formatBytes(size, data.sizeUnit)} · {t('Son değiştirilme')}: {modifiedAt}
-          </p>
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <input
+            type="checkbox"
+            className="h-4 w-4 shrink-0 accent-lime-400"
+            checked={data.selectedPaths.has(file.path)}
+            aria-label={file.name}
+            onChange={() => data.onToggleSelect(file.path)}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium" title={file.name}>{file.name}</p>
+            <p className="truncate text-xs text-muted" title={file.folderPath}>
+              {t('Konum')}: {file.folderPath}
+            </p>
+            <p className="text-xs text-muted">
+              {formatBytes(size, data.sizeUnit)} · {t('Son değiştirilme')}: {modifiedAt}
+            </p>
+          </div>
         </div>
         <div className="flex shrink-0 gap-2">
           <button
@@ -1595,6 +1868,7 @@ function LargeFilesModal({
   onSortOrderChange,
   onClose,
   onQuarantined,
+  onBatchQuarantined,
   onContextMenu
 }: {
   files: LargeFileItem[]
@@ -1605,9 +1879,12 @@ function LargeFilesModal({
   onSortOrderChange: (value: ListSortOrder) => void
   onClose: () => void
   onQuarantined: (file: LargeFileItem) => void
+  onBatchQuarantined: (removedPaths: string[], totalBytes: number) => void
   onContextMenu: (file: LargeFileItem) => void
 }) {
   const [pendingPath, setPendingPath] = useState<string | null>(null)
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
 
@@ -1683,11 +1960,68 @@ function LargeFilesModal({
           file.folderPath.toLocaleLowerCase(locale).includes(query)
       )
   }, [files, search, sizeBasis, sortOrder])
+  const selectedBytes = useMemo(
+    () =>
+      files
+        .filter((file) => selectedPaths.has(file.path))
+        .reduce(
+          (sum, file) =>
+            sum + (sizeBasis === 'allocated' ? file.allocatedSizeBytes ?? file.sizeBytes : file.sizeBytes),
+          0
+        ),
+    [files, selectedPaths, sizeBasis]
+  )
+  function toggleLargeFileSelection(filePath: string) {
+    setSelectedPaths((current) => {
+      const next = new Set(current)
+      if (next.has(filePath)) next.delete(filePath)
+      else next.add(filePath)
+      return next
+    })
+  }
+  async function handleBatchQuarantineLargeFiles() {
+    if (!scanId || selectedPaths.size === 0 || batchBusy) return
+    const api = window.diskStorageAnalyzer
+    if (!api?.quarantineBatch) {
+      setError(t('Toplu karantina özelliği kullanılamıyor.'))
+      return
+    }
+    const activityId = createActivityId('large-files-batch-quarantine')
+    startActivity(activityId, t('Karantinaya alınıyor…'))
+    setBatchBusy(true)
+    setError('')
+    try {
+      const response = await api.quarantineBatch(
+        scanId,
+        [...selectedPaths],
+        getNativeContextMenuLabels()
+      )
+      if (response.status === 'cancelled') return
+      if (response.removedPaths.length > 0) {
+        announceQuarantineChanged()
+        const removedSet = new Set(response.removedPaths.map((p) => p.toLocaleLowerCase('en-US')))
+        const totalBytes = files
+          .filter((file) => removedSet.has(file.path.toLocaleLowerCase('en-US')))
+          .reduce((sum, file) => sum + file.sizeBytes, 0)
+        onBatchQuarantined(response.removedPaths, totalBytes)
+        setSelectedPaths(new Set())
+      }
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      endActivity(activityId)
+      setBatchBusy(false)
+    }
+  }
   const listData: LargeFilesRowData = {
     files: visibleFiles,
     sizeUnit,
     sizeBasis,
     pendingPath,
+    selectedPaths,
+    onToggleSelect: toggleLargeFileSelection,
     onOpen: (file) => void handleOpen(file),
     onQuarantine: (file) => void handleQuarantine(file),
     onContextMenu
@@ -1716,7 +2050,7 @@ function LargeFilesModal({
             ×
           </button>
         </header>
-        <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-5 py-3">
           <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
           {files.length > 1 && (
             <input
@@ -1728,6 +2062,35 @@ function LargeFilesModal({
               onChange={(event) => setSearch(event.target.value)}
             />
           )}
+          <button
+            className="button-secondary px-3 text-xs"
+            type="button"
+            disabled={batchBusy || visibleFiles.length === 0}
+            onClick={() => setSelectedPaths(new Set(visibleFiles.map((file) => file.path)))}
+          >
+            {t('Tümünü seç')}
+          </button>
+          <button
+            className="button-secondary px-3 text-xs"
+            type="button"
+            disabled={batchBusy || selectedPaths.size === 0}
+            onClick={() => setSelectedPaths(new Set())}
+          >
+            {t('Seçimi temizle')}
+          </button>
+          <button
+            className="button-danger px-3 text-xs"
+            type="button"
+            disabled={batchBusy || selectedPaths.size === 0 || !scanId}
+            onClick={() => void handleBatchQuarantineLargeFiles()}
+          >
+            {batchBusy
+              ? t('İşleniyor…')
+              : t('Seçilenleri karantinaya al ({count} · {size})', {
+                  count: selectedPaths.size.toLocaleString(getIntlLocale()),
+                  size: formatBytes(selectedBytes, sizeUnit)
+                })}
+          </button>
         </div>
         {error && (
           <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
@@ -1779,7 +2142,8 @@ function DeveloperToolsModal({
   onSortOrderChange,
   onClose,
   onContextMenu,
-  onItemRemoved
+  onItemRemoved,
+  onBatchRemoved
 }: {
   items: DeveloperModalItem[]
   groups: DeveloperStorageGroup[]
@@ -1794,11 +2158,14 @@ function DeveloperToolsModal({
     item: DeveloperModalItem,
     status: 'quarantined' | 'deleted'
   ) => void
+  onBatchRemoved: (paths: string[], totalBytes: number) => void
 }) {
   const [filter, setFilter] = useState<DeveloperFilterKey>('all')
   const [search, setSearch] = useState('')
   const [openingItemId, setOpeningItemId] = useState<string | null>(null)
   const [removingItemId, setRemovingItemId] = useState<string | null>(null)
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
   const [error, setError] = useState('')
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set())
 
@@ -1907,6 +2274,94 @@ function DeveloperToolsModal({
     () => visibleGroups.reduce((sum, entry) => sum + entry.group.folderCount, 0),
     [visibleGroups]
   )
+
+  const folderSizeByPath = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const group of groups) {
+      for (const item of group.items) {
+        map.set(
+          item.path,
+          sizeBasis === 'allocated' ? item.allocatedSizeBytes ?? item.sizeBytes : item.sizeBytes
+        )
+      }
+    }
+    return map
+  }, [groups, sizeBasis])
+
+  const selectedBytes = useMemo(
+    () => [...selectedPaths].reduce((sum, p) => sum + (folderSizeByPath.get(p) ?? 0), 0),
+    [folderSizeByPath, selectedPaths]
+  )
+
+  function toggleFolderSelection(folderPath: string) {
+    setSelectedPaths((current) => {
+      const next = new Set(current)
+      if (next.has(folderPath)) next.delete(folderPath)
+      else next.add(folderPath)
+      return next
+    })
+  }
+
+  function toggleGroupSelection(group: DeveloperStorageGroup) {
+    const groupPaths = group.items.map((item) => item.path)
+    const allSelected = groupPaths.length > 0 && groupPaths.every((p) => selectedPaths.has(p))
+    setSelectedPaths((current) => {
+      const next = new Set(current)
+      for (const p of groupPaths) {
+        if (allSelected) next.delete(p)
+        else next.add(p)
+      }
+      return next
+    })
+  }
+
+  function selectSafeCachesOnly() {
+    const safePaths = new Set<string>()
+    for (const { group } of visibleGroups) {
+      if (group.safety !== 'safe-cache') continue
+      for (const item of group.items) {
+        if (item.safety === 'safe-cache') safePaths.add(item.path)
+      }
+    }
+    setSelectedPaths(safePaths)
+  }
+
+  async function handleQuarantineSelectedFolders() {
+    if (!scanId || selectedPaths.size === 0 || batchBusy) return
+    const api = window.diskStorageAnalyzer
+    if (!api?.quarantineBatch) {
+      setError(t('Toplu karantina özelliği kullanılamıyor.'))
+      return
+    }
+    const activityId = createActivityId('developer-batch-quarantine')
+    startActivity(activityId, t('Karantinaya alınıyor…'))
+    setBatchBusy(true)
+    setError('')
+    try {
+      const response = await api.quarantineBatch(
+        scanId,
+        [...selectedPaths],
+        getNativeContextMenuLabels()
+      )
+      if (response.status === 'cancelled') return
+      if (response.removedPaths.length > 0) {
+        announceQuarantineChanged()
+        const totalBytes = response.removedPaths.reduce(
+          (sum, p) => sum + (folderSizeByPath.get(p) ?? 0),
+          0
+        )
+        onBatchRemoved(response.removedPaths, totalBytes)
+        setSelectedPaths(new Set())
+      }
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      endActivity(activityId)
+      setBatchBusy(false)
+    }
+  }
 
   async function handleOpenItem(item: DeveloperModalItem) {
     if (!item.path) return
@@ -2019,7 +2474,7 @@ function DeveloperToolsModal({
             )
           })}
         </div>
-        <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-5 py-3">
           <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
           {items.length + groups.length > 1 && (
             <input
@@ -2030,6 +2485,39 @@ function DeveloperToolsModal({
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
+          )}
+          {visibleGroups.length > 0 && (
+            <>
+              <button
+                className="button-secondary px-3 text-xs"
+                type="button"
+                disabled={batchBusy}
+                onClick={selectSafeCachesOnly}
+              >
+                {t('Güvenli önbellekleri seç')}
+              </button>
+              <button
+                className="button-secondary px-3 text-xs"
+                type="button"
+                disabled={batchBusy || selectedPaths.size === 0}
+                onClick={() => setSelectedPaths(new Set())}
+              >
+                {t('Seçimi temizle')}
+              </button>
+              <button
+                className="button-danger px-3 text-xs"
+                type="button"
+                disabled={batchBusy || selectedPaths.size === 0 || !scanId}
+                onClick={() => void handleQuarantineSelectedFolders()}
+              >
+                {batchBusy
+                  ? t('İşleniyor…')
+                  : t('Seçilenleri karantinaya al ({count} · {size})', {
+                      count: selectedPaths.size.toLocaleString(getIntlLocale()),
+                      size: formatBytes(selectedBytes, sizeUnit)
+                    })}
+              </button>
+            </>
           )}
         </div>
         {error && (
@@ -2134,45 +2622,57 @@ function DeveloperToolsModal({
                 <div className="space-y-2">
                   {visibleGroups.map(({ group, name }) => {
                     const expanded = expandedGroupIds.has(group.id)
+                    const allGroupSelected =
+                      group.items.length > 0 &&
+                      group.items.every((item) => selectedPaths.has(item.path))
                     return (
                       <div
                         key={group.id}
                         className="rounded-xl border border-white/10"
                         role="listitem"
                       >
-                        <button
-                          type="button"
-                          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/5"
-                          aria-expanded={expanded}
-                          onClick={() => toggleGroup(group.id)}
-                        >
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-canvas text-[11px] font-bold text-cyan-300">
-                            DIR
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-sm font-medium">{name}</p>
-                              <span
-                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${getDeveloperSafetyBadgeClass(group.safety)}`}
-                              >
-                                {getDeveloperSafetyLabel(group.safety)}
-                              </span>
+                        <div className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 transition hover:bg-white/5">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 shrink-0 accent-lime-400"
+                            checked={allGroupSelected}
+                            aria-label={name}
+                            onChange={() => toggleGroupSelection(group)}
+                          />
+                          <button
+                            type="button"
+                            className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                            aria-expanded={expanded}
+                            onClick={() => toggleGroup(group.id)}
+                          >
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-canvas text-[11px] font-bold text-cyan-300">
+                              DIR
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="truncate text-sm font-medium">{name}</p>
+                                <span
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${getDeveloperSafetyBadgeClass(group.safety)}`}
+                                >
+                                  {getDeveloperSafetyLabel(group.safety)}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-xs text-muted">
+                                {t('{count} klasör · {size}', {
+                                  count: group.folderCount.toLocaleString(getIntlLocale()),
+                                  size: formatBytes(getGroupSize(group), sizeUnit)
+                                })}{' '}
+                                · {getDeveloperItemReasonLabel(group.reasonKey)}
+                              </p>
                             </div>
-                            <p className="mt-0.5 truncate text-xs text-muted">
-                              {t('{count} klasör · {size}', {
-                                count: group.folderCount.toLocaleString(getIntlLocale()),
-                                size: formatBytes(getGroupSize(group), sizeUnit)
-                              })}{' '}
-                              · {getDeveloperItemReasonLabel(group.reasonKey)}
-                            </p>
-                          </div>
-                          <span className="shrink-0 text-xs text-muted" aria-hidden="true">
-                            {expanded ? '▾' : '▸'}
-                          </span>
-                          <span className="sr-only">
-                            {expanded ? t('Klasörleri gizle') : t('Klasörleri göster')}
-                          </span>
-                        </button>
+                            <span className="shrink-0 text-xs text-muted" aria-hidden="true">
+                              {expanded ? '▾' : '▸'}
+                            </span>
+                            <span className="sr-only">
+                              {expanded ? t('Klasörleri gizle') : t('Klasörleri göster')}
+                            </span>
+                          </button>
+                        </div>
                         {expanded && (
                           <ul className="space-y-2 border-t border-white/10 p-3">
                             {group.items.map((rawItem) => {
@@ -2187,6 +2687,15 @@ function DeveloperToolsModal({
                                     onContextMenu(item)
                                   }}
                                 >
+                                  {item.path && (
+                                    <input
+                                      type="checkbox"
+                                      className="h-4 w-4 shrink-0 accent-lime-400"
+                                      checked={selectedPaths.has(item.path)}
+                                      aria-label={item.name}
+                                      onChange={() => toggleFolderSelection(item.path!)}
+                                    />
+                                  )}
                                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-canvas text-[10px] font-bold text-cyan-300">
                                     DIR
                                   </span>

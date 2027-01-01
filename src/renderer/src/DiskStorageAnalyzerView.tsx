@@ -874,15 +874,6 @@ export default function DiskStorageAnalyzerView({
     () => developerFolderGroups.reduce((sum, group) => sum + group.folderCount, 0),
     [developerFolderGroups]
   )
-  const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => ({
-    game: applicationsByCategory.game.length,
-    'mod-tool': applicationsByCategory.mod.length,
-    developer: developerFolderGroups.length + developerAppItems.length,
-    microsoft: applicationsByCategory.microsoft.length,
-    application: applicationsByCategory['desktop-application'].length,
-    media: result?.largeFiles?.length ?? 0
-  }), [applicationsByCategory, developerAppItems.length, developerFolderGroups.length, result])
-
   const categoryDetails = useMemo<CategoryDetailsData>(() => {
     if (!activeCategory || !result) return { items: [], hasMoreStorageItems: false }
     const categoryApplications = getApplicationsForGroup(activeCategory, applicationsByCategory)
@@ -1021,20 +1012,8 @@ export default function DiskStorageAnalyzerView({
           {showApplicationsLoading && (
             <LoadingStatus label={t('Yüklü uygulamalar okunuyor…')} />
           )}
-          <section className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <section className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {registryGroups.map((group) => {
-              const apps =
-                group.key === 'game'
-                  ? applicationsByCategory.game
-                  : group.key === 'mod-tool'
-                    ? applicationsByCategory.mod
-                    : group.key === 'developer'
-                      ? applicationsByCategory.developer
-                      : group.key === 'microsoft'
-                        ? applicationsByCategory.microsoft
-                        : group.key === 'application'
-                          ? applicationsByCategory['desktop-application']
-                          : []
               const categoryTotals = categoryBytesForDisplay ?? result.categoryBytes
               const fileBytes =
                 group.key === 'media'
@@ -1042,43 +1021,18 @@ export default function DiskStorageAnalyzerView({
                   : group.key === 'mod-tool'
                     ? categoryTotals.modTool
                     : categoryTotals[group.key]
-              const labels = [
-                ...(group.key === 'media'
-                  ? (result.largeFiles ?? []).slice(0, 4).map(
-                      (file) => {
-                        const size =
-                          settings.displaySizeBasis === 'allocated'
-                            ? file.allocatedSizeBytes ?? file.sizeBytes
-                            : file.sizeBytes
-                        return `${file.name} · ${formatBytes(size, settings.displaySizeUnit)}`
-                      }
-                    )
-                  : group.key === 'developer'
-                    ? developerFolderGroups.length > 0
-                      ? developerFolderGroups.slice(0, 4).map((folderGroup) => {
-                          const size =
-                            settings.displaySizeBasis === 'allocated'
-                              ? folderGroup.allocatedSizeBytes
-                              : folderGroup.sizeBytes
-                          return `${getDeveloperToolLabel(folderGroup.toolName)} · ${t('{count} klasör · {size}', {
-                            count: folderGroup.folderCount.toLocaleString(getIntlLocale()),
-                            size: formatBytes(size, settings.displaySizeUnit)
-                          })}`
-                        })
-                      : developerAppItems.slice(0, 4).map((item) => item.name)
-                    : apps.slice(0, 4).map((app) =>
-                        app.source === 'registry'
-                          ? app.name
-                          : `${app.name} · ${getApplicationSourceLabel(app.source)}`
-                      ))
-              ].slice(0, 4)
+              const sharePercent =
+                displayedTotalBytes > 0
+                  ? Math.min(100, Math.max(0, (fileBytes / displayedTotalBytes) * 100))
+                  : 0
               return (
                 <article
                   key={group.key}
-                  className="dashboard-category-card cursor-pointer rounded-2xl border border-white/10 bg-panel p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="dashboard-category-card cursor-pointer rounded-2xl border border-white/10 bg-panel p-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                   role="button"
                   tabIndex={0}
                   aria-haspopup="dialog"
+                  aria-label={`${t(group.label)} · ${formatBytes(fileBytes, settings.displaySizeUnit)}`}
                   onClick={() => setActiveCategory(group.key)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -1087,40 +1041,22 @@ export default function DiskStorageAnalyzerView({
                     }
                   }}
                 >
-                  <div className="mb-3 flex items-start justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <h2 className="text-sm font-semibold leading-5">{t(group.label)}</h2>
-                    <span className="shrink-0 text-xs font-semibold" style={{ color: group.color }}>
+                    <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color: group.color }}>
                       {formatBytes(fileBytes, settings.displaySizeUnit)}
                     </span>
                   </div>
-                  <p className="mb-2 text-[11px] text-muted">
-                    {group.key === 'developer'
-                      ? [
-                          t('{groups} grup, {folders} klasör', {
-                            groups: developerFolderGroups.length.toLocaleString(getIntlLocale()),
-                            folders: developerFolderCount.toLocaleString(getIntlLocale())
-                          }),
-                          ...(developerAppItems.length > 0
-                            ? [
-                                t('{count} kurulu program', {
-                                  count: developerAppItems.length.toLocaleString(getIntlLocale())
-                                })
-                              ]
-                            : [])
-                        ].join(' · ')
-                      : t('{count} öğe listeleniyor', { count: categoryItemCounts[group.key].toLocaleString(getIntlLocale()) })}
-                  </p>
-                  {labels.length > 0 ? (
-                    <ul className="space-y-1.5">
-                      {labels.map((label, index) => (
-                        <li key={`${label}-${index}`} className="truncate text-xs text-muted" title={label}>
-                          <span className="mr-2 text-accent">•</span>{label}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-muted">{t('Bu kategoride öğe bulunamadı.')}</p>
-                  )}
+                  <div
+                    className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/5"
+                    role="img"
+                    aria-label={`${t(group.label)} ${sharePercent.toFixed(1)}%`}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${sharePercent}%`, backgroundColor: group.color }}
+                    />
+                  </div>
                 </article>
               )
             })}

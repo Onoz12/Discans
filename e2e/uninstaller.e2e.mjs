@@ -139,18 +139,28 @@ async function main() {
       10
     )
     assert.ok(scannedFileCount > 0, 'completed scan should report scanned files')
-    const dashboardCards = page.locator('.dashboard-category-card')
     await page.waitForFunction(
-      () =>
-        document.querySelectorAll('.dashboard-category-card').length === 6 &&
-        [...document.querySelectorAll('.dashboard-category-card')].some((card) =>
-          card.textContent?.includes('Test Alpha')
-        ),
+      () => document.querySelectorAll('.dashboard-category-card').length === 6,
       undefined,
       { timeout: 15_000 }
     )
-    const applicationCategoryCard = dashboardCards.filter({ hasText: 'Test Alpha' })
-    assert.match(await applicationCategoryCard.innerText(), /Test Zeta/)
+    const dashboardCards = page.locator('.dashboard-category-card')
+    const dashboardCardTexts = await dashboardCards.evaluateAll((cards) =>
+      cards.map((card) => card.textContent?.trim() ?? '')
+    )
+    assert.equal(dashboardCardTexts.length, 6)
+    assert.ok(
+      dashboardCardTexts.every((text) => !/item\(s\) listed/.test(text)),
+      'category cards must not show the raw item count line'
+    )
+    assert.ok(
+      dashboardCardTexts.every((text) => !text.includes('Test Alpha') && !text.includes('Test Zeta')),
+      'category cards must not list sample items'
+    )
+    assert.ok(
+      dashboardCardTexts.some((text) => text.includes('Applications') || text.includes('Uygulamalar')),
+      'applications category card should be present'
+    )
     const explicitFullScanCount = (await readTestEvents(testRoot)).filter(
       ({ event }) => event === 'disk-scan-started'
     ).length

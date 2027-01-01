@@ -161,6 +161,36 @@ async function main() {
       dashboardCardTexts.some((text) => text.includes('Applications') || text.includes('Uygulamalar')),
       'applications category card should be present'
     )
+    assert.ok(
+      dashboardCardTexts.every((text) => !/\bgroups?\b/i.test(text) && !/\bgrup\b/i.test(text)),
+      'category cards must not show developer group and folder counts'
+    )
+    const dashboardCardMeta = await dashboardCards.evaluateAll((cards) =>
+      cards.map((card) => ({
+        role: card.getAttribute('role'),
+        tabIndex: card.getAttribute('tabindex'),
+        hasPopup: card.getAttribute('aria-haspopup'),
+        ariaLabel: card.getAttribute('aria-label') ?? '',
+        count: card.querySelector('.dashboard-category-count')?.textContent?.trim() ?? '',
+        hasChevron: card.querySelector('.dashboard-category-chevron') !== null
+      }))
+    )
+    assert.ok(
+      dashboardCardMeta.every((card) => card.role === 'button' && card.tabIndex === '0' && card.hasPopup === 'dialog'),
+      'category cards must keep button semantics for keyboard use'
+    )
+    assert.ok(
+      dashboardCardMeta.every((card) => /\d/.test(card.count)),
+      'each category card should show an item count'
+    )
+    assert.ok(
+      dashboardCardMeta.every((card) => /details|ayrıntılarını aç/i.test(card.ariaLabel)),
+      'category cards should announce that they open details'
+    )
+    assert.ok(
+      dashboardCardMeta.every((card) => card.hasChevron),
+      'category cards should show a chevron'
+    )
     const explicitFullScanCount = (await readTestEvents(testRoot)).filter(
       ({ event }) => event === 'disk-scan-started'
     ).length

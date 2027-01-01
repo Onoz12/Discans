@@ -394,6 +394,7 @@ export const tr: Record<string, string> = {
   "{count} sn": "{count} sn",
   "{count} temporary files cleaned · {size}": "{count} temporary files cleaned · {size}",
   "{count} yüklü öğe ·": "{count} yüklü öğe ·",
+  "1 öğe": "1 öğe",
   "{count} öğe": "{count} öğe",
   "{count} öğe erişilemedi veya tarama dışında kaldı.": "{count} öğe erişilemedi veya tarama dışında kaldı.",
   "{count} öğe geri alınamadı.": "{count} öğe geri alınamadı.",

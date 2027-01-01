@@ -55,6 +55,11 @@ function formatBytes(bytes: number | null, unit: AppSettings['displaySizeUnit'] 
   return `${value.toFixed(1)} ${units[unitIndex]}`
 }
 
+function formatItemCount(count: number): string {
+  const formatted = count.toLocaleString(getIntlLocale())
+  return count === 1 ? t('1 öğe') : t('{count} öğe', { count: formatted })
+}
+
 function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds)) return t('Hesaplanıyor…')
   if (seconds < 60) return t('{count} sn', { count: Math.ceil(seconds) })
@@ -874,6 +879,14 @@ export default function DiskStorageAnalyzerView({
     () => developerFolderGroups.reduce((sum, group) => sum + group.folderCount, 0),
     [developerFolderGroups]
   )
+  const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => ({
+    game: applicationsByCategory.game.length,
+    'mod-tool': applicationsByCategory.mod.length,
+    developer: developerFolderGroups.length + developerAppItems.length,
+    microsoft: applicationsByCategory.microsoft.length,
+    application: applicationsByCategory['desktop-application'].length,
+    media: result?.largeFiles?.length ?? 0
+  }), [applicationsByCategory, developerAppItems.length, developerFolderGroups.length, result])
   const categoryDetails = useMemo<CategoryDetailsData>(() => {
     if (!activeCategory || !result) return { items: [], hasMoreStorageItems: false }
     const categoryApplications = getApplicationsForGroup(activeCategory, applicationsByCategory)
@@ -1025,14 +1038,18 @@ export default function DiskStorageAnalyzerView({
                 displayedTotalBytes > 0
                   ? Math.min(100, Math.max(0, (fileBytes / displayedTotalBytes) * 100))
                   : 0
+              const sizeLabel = formatBytes(fileBytes, settings.displaySizeUnit)
+              const itemCountLabel = formatItemCount(categoryItemCounts[group.key])
               return (
                 <article
                   key={group.key}
-                  className="dashboard-category-card cursor-pointer rounded-2xl border border-white/10 bg-panel p-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="dashboard-category-card cursor-pointer rounded-2xl border border-white/10 bg-panel p-3.5"
                   role="button"
                   tabIndex={0}
                   aria-haspopup="dialog"
-                  aria-label={`${t(group.label)} · ${formatBytes(fileBytes, settings.displaySizeUnit)}`}
+                  aria-label={t('{name} ayrıntılarını aç', {
+                    name: `${t(group.label)} · ${sizeLabel} · ${itemCountLabel}`
+                  })}
                   onClick={() => setActiveCategory(group.key)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -1043,12 +1060,29 @@ export default function DiskStorageAnalyzerView({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <h2 className="text-sm font-semibold leading-5">{t(group.label)}</h2>
-                    <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color: group.color }}>
-                      {formatBytes(fileBytes, settings.displaySizeUnit)}
+                    <svg
+                      className="dashboard-category-chevron h-4 w-4 shrink-0"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M7.5 5l5 5-5 5" />
+                    </svg>
+                  </div>
+                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold tabular-nums" style={{ color: group.color }}>
+                      {sizeLabel}
+                    </span>
+                    <span className="dashboard-category-count truncate text-[11px] text-muted tabular-nums">
+                      {itemCountLabel}
                     </span>
                   </div>
                   <div
-                    className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/5"
+                    className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/5"
                     role="img"
                     aria-label={`${t(group.label)} ${sharePercent.toFixed(1)}%`}
                   >

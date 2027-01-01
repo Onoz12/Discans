@@ -1092,6 +1092,171 @@ export interface DuplicateScanResult {
   skippedCount: number
 }
 
+export type FileAgeFilter = 'all' | '6m' | '1y'
+
+export interface ScanSearchHit {
+  name: string
+  path: string
+  folderPath: string
+  type: 'directory' | 'file'
+  sizeBytes: number
+  allocatedSizeBytes: number
+  modifiedAt: number
+  category: StorageCategory
+  extension: string
+}
+
+export interface FileExtensionSummary {
+  extension: string
+  fileCount: number
+  totalBytes: number
+  allocatedBytes: number
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function getFileExtensionKey(name: string): string {
+  const dotIndex = name.lastIndexOf('.')
+  if (dotIndex <= 0 || dotIndex === name.length - 1) return '(none)'
+  return name.slice(dotIndex).toLocaleLowerCase('en-US')
+}
+
+function getParentFolderPath(filePath: string): string {
+  const separatorIndex = Math.max(filePath.lastIndexOf('\\'), filePath.lastIndexOf('/'))
+  return separatorIndex < 0 ? '' : filePath.slice(0, separatorIndex)
+}
+
+export function searchScannedNodes(
+  nodes: readonly DiskStorageNode[],
+  options: {
+    query?: string
+    extension?: string | null
+    ageFilter?: FileAgeFilter
+    minBytes?: number
+    nowMs?: number
+    limit?: number
+  } = {}
+): { hits: ScanSearchHit[]; totalMatched: number } {
+  const query = (options.query ?? '').trim().toLocaleLowerCase('en-US')
+  const extensionFilter =
+    options.extension && options.extension.trim()
+      ? options.extension.trim().toLocaleLowerCase('en-US')
+      : null
+  const ageFilter: FileAgeFilter = options.ageFilter ?? 'all'
+  const minBytes = Math.max(0, options.minBytes ?? 0)
+  const nowMs = options.nowMs ?? Date.now()
+  const limit = Math.max(1, options.limit ?? 200)
+  const ageThresholdMs =
+    ageFilter === '1y' ? 365 * DAY_MS : ageFilter === '6m' ? 180 * DAY_MS : 0
+
+  const hits: ScanSearchHit[] = []
+  const stack: DiskStorageNode[] = [...nodes]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    if (!node) continue
+    if (node.type === 'directory') {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        stack.push(node.children[index])
+      }
+    }
+    if (node.sizeBytes < minBytes) continue
+    const extension = node.type === 'file' ? getFileExtensionKey(node.name) : ''
+    if (extensionFilter !== null) {
+      if (node.type !== 'file' || extension !== extensionFilter) continue
+    }
+    const modifiedAt = node.modifiedAt ?? 0
+    if (ageThresholdMs > 0) {
+      if (modifiedAt <= 0 || nowMs - modifiedAt < ageThresholdMs) continue
+    }
+    if (query) {
+      const lowerName = node.name.toLocaleLowerCase('en-US')
+      const lowerPath = node.path.toLocaleLowerCase('en-US')
+      if (!lowerName.includes(query) && !lowerPath.includes(query)) continue
+    }
+    hits.push({
+      name: node.name,
+      path: node.path,
+      folderPath: getParentFolderPath(node.path),
+      type: node.type,
+      sizeBytes: node.sizeBytes,
+      allocatedSizeBytes: node.allocatedSizeBytes,
+      modifiedAt,
+      category: node.category,
+      extension
+    })
+  }
+  hits.sort((left, right) => right.sizeBytes - left.sizeBytes || left.name.localeCompare(right.name))
+  return {
+    hits: hits.slice(0, limit),
+    totalMatched: hits.length
+  }
+}
+
+export function summarizeFileExtensions(
+  nodes: readonly DiskStorageNode[],
+  limit = 30
+): FileExtensionSummary[] {
+  const byExtension = new Map<string, FileExtensionSummary>()
+  const stack: DiskStorageNode[] = [...nodes]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    if (!node) continue
+    if (node.type === 'directory') {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        stack.push(node.children[index])
+      }
+      continue
+    }
+    const extension = getFileExtensionKey(node.name)
+    let entry = byExtension.get(extension)
+    if (!entry) {
+      entry = { extension, fileCount: 0, totalBytes: 0, allocatedBytes: 0 }
+      byExtension.set(extension, entry)
+    }
+    entry.fileCount += 1
+    entry.totalBytes += node.sizeBytes
+    entry.allocatedBytes += node.allocatedSizeBytes
+  }
+  return [...byExtension.values()]
+    .sort(
+      (left, right) =>
+        right.totalBytes - left.totalBytes ||
+        right.fileCount - left.fileCount ||
+        left.extension.localeCompare(right.extension)
+    )
+    .slice(0, Math.max(1, limit))
+}
+
+export function findAncestorChain(
+  nodes: readonly DiskStorageNode[],
+  targetPath: string
+): DiskStorageNode[] | null {
+  const normalizedTarget = comparablePath(targetPath)
+  if (!normalizedTarget) return null
+  const stack: Array<{ node: DiskStorageNode; chain: DiskStorageNode[] }> = []
+  for (let index = nodes.length - 1; index >= 0; index -= 1) {
+    stack.push({ node: nodes[index], chain: [] })
+  }
+  while (stack.length > 0) {
+    const frame = stack.pop()
+    if (!frame) continue
+    const nodeKey = comparablePath(frame.node.path)
+    if (nodeKey === normalizedTarget) {
+      return frame.node.type === 'directory' ? [...frame.chain, frame.node] : frame.chain
+    }
+    if (
+      frame.node.type === 'directory' &&
+      isSameOrDescendantPath(nodeKey, normalizedTarget)
+    ) {
+      const nextChain = [...frame.chain, frame.node]
+      for (let index = frame.node.children.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: frame.node.children[index], chain: nextChain })
+      }
+    }
+  }
+  return null
+}
+
 export interface DiskStorageAnalyzerApi {
   listLocations(): Promise<DiskStorageLocation[]>
   chooseFolder(): Promise<string | null>

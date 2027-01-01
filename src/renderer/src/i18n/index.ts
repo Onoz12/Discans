@@ -3517,6 +3517,131 @@ Object.assign(ru, {
   'Expo Cache': 'Кэш Expo'
 })
 
+Object.assign(en, {
+  'Ara ve dosya türleri': 'Search & file types',
+  'Tanınmayan büyük klasörler ({count})': 'Unmatched large folders ({count})',
+  'Tarama gezgini': 'Scan explorer',
+  'Dosya adına, yola veya türe göre tüm taramada anında arama yapın.':
+    'Instantly search across the entire scan by name, path, or file type.',
+  'Ara': 'Search',
+  'Dosya türüne göre': 'By file type',
+  'Tanınmayan > 1 GB': 'Unmatched > 1 GB',
+  'Dosya adı veya yol ara…': 'Search file name or path…',
+  '6+ ay': '6+ months',
+  '1+ yıl': '1+ year',
+  'Uzantısız': 'No extension',
+  '{shown} / {total} eşleşme gösteriliyor': 'Showing {shown} of {total} matches',
+  'Filtreyle eşleşen öğe bulunamadı.': 'No items match this filter.',
+  'Bu filtreyi temizle': 'Clear filter',
+  "Treemap'te Aç": 'Show in treemap',
+  'En çok yer kaplayan dosya türleri': 'Top file types by size',
+  'Bir satıra tıklayarak o uzantıdaki dosyaları arayın.':
+    'Click any row to filter search results to that extension.',
+  '{count} dosya · {size}': '{count} files · {size}',
+  'Dosya türü özeti oluşturulamadı.': 'No file extensions found in this scan.',
+  'Tanınmayan büyük klasör bulunamadı.': 'No unmatched folders over 1 GB were found.'
+})
+
+Object.assign(de, {
+  'Ara ve dosya türleri': 'Suche & Dateitypen',
+  'Tanınmayan büyük klasörler ({count})': 'Nicht zugeordnete große Ordner ({count})',
+  'Tarama gezgini': 'Scan-Explorer',
+  'Dosya adına, yola veya türe göre tüm taramada anında arama yapın.':
+    'Durchsuchen Sie den gesamten Scan sofort nach Name, Pfad oder Dateityp.',
+  'Ara': 'Suchen',
+  'Dosya türüne göre': 'Nach Dateityp',
+  'Tanınmayan > 1 GB': 'Unbekannt > 1 GB',
+  'Dosya adı veya yol ara…': 'Dateinamen oder Pfad suchen…',
+  '6+ ay': '6+ Monate',
+  '1+ yıl': '1+ Jahr',
+  'Uzantısız': 'Ohne Erweiterung',
+  '{shown} / {total} eşleşme gösteriliyor': '{shown} von {total} Treffern angezeigt',
+  'Filtreyle eşleşen öğe bulunamadı.': 'Keine Einträge entsprechen diesem Filter.',
+  'Bu filtreyi temizle': 'Filter löschen',
+  "Treemap'te Aç": 'In Treemap öffnen',
+  'En çok yer kaplayan dosya türleri': 'Größte Dateitypen',
+  'Bir satıra tıklayarak o uzantıdaki dosyaları arayın.':
+    'Klicken Sie auf eine Zeile, um nach dieser Erweiterung zu filtern.',
+  '{count} dosya · {size}': '{count} Dateien · {size}',
+  'Dosya türü özeti oluşturulamadı.': 'In diesem Scan wurden keine Dateiendungen gefunden.',
+  'Tanınmayan büyük klasör bulunamadı.': 'Keine nicht zugeordneten Ordner über 1 GB gefunden.'
+})
+
+Object.assign(es, {
+  'Ara ve dosya türleri': 'Buscar y tipos de archivo',
+  'Tanınmayan büyük klasörler ({count})': 'Carpetas grandes sin identificar ({count})',
+  'Tarama gezgini': 'Explorador del análisis',
+  'Dosya adına, yola veya türe göre tüm taramada anında arama yapın.':
+    'Busca al instante en todo el análisis por nombre, ruta o tipo de archivo.',
+  'Ara': 'Buscar',
+  'Dosya türüne göre': 'Por tipo de archivo',
+  'Tanınmayan > 1 GB': 'Sin identificar > 1 GB',
+  'Dosya adı veya yol ara…': 'Buscar nombre o ruta…',
+  '6+ ay': '6+ meses',
+  '1+ yıl': '1+ año',
+  'Uzantısız': 'Sin extensión',
+  '{shown} / {total} eşleşme gösteriliyor': 'Mostrando {shown} de {total} resultados',
+  'Filtreyle eşleşen öğe bulunamadı.': 'Ningún elemento coincide con este filtro.',
+  'Bu filtreyi temizle': 'Limpiar filtro',
+  "Treemap'te Aç": 'Ver en treemap',
+  'En çok yer kaplayan dosya türleri': 'Tipos de archivo más grandes',
+  'Bir satıra tıklayarak o uzantıdaki dosyaları arayın.':
+    'Haz clic en una fila para filtrar la búsqueda por esa extensión.',
+  '{count} dosya · {size}': '{count} archivos · {size}',
+  'Dosya türü özeti oluşturulamadı.': 'No se encontraron extensiones en este análisis.',
+  'Tanınmayan büyük klasör bulunamadı.': 'No se encontraron carpetas sin identificar de más de 1 GB.'
+})
+
+Object.assign(fr, {
+  'Ara ve dosya türleri': 'Recherche et types de fichiers',
+  'Tanınmayan büyük klasörler ({count})': 'Gros dossiers non reconnus ({count})',
+  'Tarama gezgini': 'Explorateur d’analyse',
+  'Dosya adına, yola veya türe göre tüm taramada anında arama yapın.':
+    'Recherchez instantanément dans toute l’analyse par nom, chemin ou type.',
+  'Ara': 'Rechercher',
+  'Dosya türüne göre': 'Par type de fichier',
+  'Tanınmayan > 1 GB': 'Non reconnus > 1 Go',
+  'Dosya adı veya yol ara…': 'Rechercher un nom ou un chemin…',
+  '6+ ay': '6+ mois',
+  '1+ yıl': '1+ an',
+  'Uzantısız': 'Sans extension',
+  '{shown} / {total} eşleşme gösteriliyor': '{shown} sur {total} résultats affichés',
+  'Filtreyle eşleşen öğe bulunamadı.': 'Aucun élément ne correspond à ce filtre.',
+  'Bu filtreyi temizle': 'Effacer le filtre',
+  "Treemap'te Aç": 'Ouvrir dans la treemap',
+  'En çok yer kaplayan dosya türleri': 'Principaux types de fichiers',
+  'Bir satıra tıklayarak o uzantıdaki dosyaları arayın.':
+    'Cliquez sur une ligne pour filtrer la recherche sur cette extension.',
+  '{count} dosya · {size}': '{count} fichiers · {size}',
+  'Dosya türü özeti oluşturulamadı.': 'Aucune extension trouvée dans cette analyse.',
+  'Tanınmayan büyük klasör bulunamadı.': 'Aucun dossier non reconnu de plus de 1 Go trouvé.'
+})
+
+Object.assign(ru, {
+  'Ara ve dosya türleri': 'Поиск и типы файлов',
+  'Tanınmayan büyük klasörler ({count})': 'Неопознанные большие папки ({count})',
+  'Tarama gezgini': 'Обзор сканирования',
+  'Dosya adına, yola veya türe göre tüm taramada anında arama yapın.':
+    'Мгновенный поиск по всему сканированию по имени, пути или типу файла.',
+  'Ara': 'Поиск',
+  'Dosya türüne göre': 'По типу файлов',
+  'Tanınmayan > 1 GB': 'Неопознанные > 1 ГБ',
+  'Dosya adı veya yol ara…': 'Поиск по имени или пути…',
+  '6+ ay': '6+ мес.',
+  '1+ yıl': '1+ год',
+  'Uzantısız': 'Без расширения',
+  '{shown} / {total} eşleşme gösteriliyor': 'Показано {shown} из {total} совпадений',
+  'Filtreyle eşleşen öğe bulunamadı.': 'Нет элементов по этому фильтру.',
+  'Bu filtreyi temizle': 'Сбросить фильтр',
+  "Treemap'te Aç": 'Открыть на карте',
+  'En çok yer kaplayan dosya türleri': 'Крупнейшие типы файлов',
+  'Bir satıra tıklayarak o uzantıdaki dosyaları arayın.':
+    'Нажмите на строку, чтобы отфильтровать поиск по этому расширению.',
+  '{count} dosya · {size}': '{count} файлов · {size}',
+  'Dosya türü özeti oluşturulamadı.': 'В этом сканировании не найдено расширений файлов.',
+  'Tanınmayan büyük klasör bulunamadı.': 'Неопознанных папок больше 1 ГБ не найдено.'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {

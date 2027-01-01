@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyInstalledSoftware } from './uninstaller-registry.ts'
 import { classifyStorageInWorker } from './storage-classification.ts'
+import { groupDeveloperStorageItems } from '../shared/developer-storage-groups.ts'
 import {
   classifyStorageInventory,
   removeDiskStoragePathLocally,
@@ -291,5 +292,114 @@ test('removeDiskStoragePathLocally decrements categoryBytes.developer and prunes
   assert.deepEqual(
     updated.result.developerItems?.map((item) => item.path),
     ['C:\\Users\\User\\.grok']
+  )
+})
+
+test('groupDeveloperStorageItems groups folders by tool with correct counts and totals', () => {
+  const root = makeDir('User', 'C:\\Users\\User', [
+    makeDir('.t3', 'C:\\Users\\User\\.t3', [
+      makeFile('state.db', 'C:\\Users\\User\\.t3\\state.db', 10)
+    ]),
+    makeDir('.gradle', 'C:\\Users\\User\\.gradle', [
+      makeDir('caches', 'C:\\Users\\User\\.gradle\\caches', [
+        makeFile('artifact.jar', 'C:\\Users\\User\\.gradle\\caches\\artifact.jar', 80)
+      ])
+    ]),
+    makeDir('Projects', 'C:\\Users\\User\\Projects', [
+      makeDir('web-a', 'C:\\Users\\User\\Projects\\web-a', [
+        makeDir('node_modules', 'C:\\Users\\User\\Projects\\web-a\\node_modules', [
+          makeFile('a.js', 'C:\\Users\\User\\Projects\\web-a\\node_modules\\a.js', 100)
+        ]),
+        makeDir('.next', 'C:\\Users\\User\\Projects\\web-a\\.next', [
+          makeFile('cache.dat', 'C:\\Users\\User\\Projects\\web-a\\.next\\cache.dat', 50)
+        ])
+      ]),
+      makeDir('web-b', 'C:\\Users\\User\\Projects\\web-b', [
+        makeDir('node_modules', 'C:\\Users\\User\\Projects\\web-b\\node_modules', [
+          makeFile('b.js', 'C:\\Users\\User\\Projects\\web-b\\node_modules\\b.js', 200)
+        ])
+      ]),
+      makeDir('rust-a', 'C:\\Users\\User\\Projects\\rust-a', [
+        makeFile('Cargo.toml', 'C:\\Users\\User\\Projects\\rust-a\\Cargo.toml', 1),
+        makeDir('target', 'C:\\Users\\User\\Projects\\rust-a\\target', [
+          makeFile('app.exe', 'C:\\Users\\User\\Projects\\rust-a\\target\\app.exe', 70)
+        ])
+      ]),
+      makeDir('rust-b', 'C:\\Users\\User\\Projects\\rust-b', [
+        makeFile('Cargo.toml', 'C:\\Users\\User\\Projects\\rust-b\\Cargo.toml', 1),
+        makeDir('target', 'C:\\Users\\User\\Projects\\rust-b\\target', [
+          makeFile('app.exe', 'C:\\Users\\User\\Projects\\rust-b\\target\\app.exe', 30)
+        ])
+      ]),
+      makeDir('py-a', 'C:\\Users\\User\\Projects\\py-a', [
+        makeDir('.venv', 'C:\\Users\\User\\Projects\\py-a\\.venv', [
+          makeFile('pyvenv.cfg', 'C:\\Users\\User\\Projects\\py-a\\.venv\\pyvenv.cfg', 40)
+        ])
+      ]),
+      makeDir('py-b', 'C:\\Users\\User\\Projects\\py-b', [
+        makeDir('venv', 'C:\\Users\\User\\Projects\\py-b\\venv', [
+          makeFile('pyvenv.cfg', 'C:\\Users\\User\\Projects\\py-b\\venv\\pyvenv.cfg', 60)
+        ])
+      ]),
+      makeDir('dotnet-app', 'C:\\Users\\User\\Projects\\dotnet-app', [
+        makeFile('App.csproj', 'C:\\Users\\User\\Projects\\dotnet-app\\App.csproj', 1),
+        makeDir('bin', 'C:\\Users\\User\\Projects\\dotnet-app\\bin', [
+          makeFile('app.dll', 'C:\\Users\\User\\Projects\\dotnet-app\\bin\\app.dll', 25)
+        ]),
+        makeDir('obj', 'C:\\Users\\User\\Projects\\dotnet-app\\obj', [
+          makeFile('app.o', 'C:\\Users\\User\\Projects\\dotnet-app\\obj\\app.o', 15)
+        ])
+      ])
+    ])
+  ])
+  const classification = classifyStorageInventory([root], [])
+  const groups = groupDeveloperStorageItems(classification.developerItems)
+
+  const byTool = new Map(groups.map((group) => [group.toolName, group]))
+  assert.equal(groups.length, 7)
+  assert.equal(byTool.get('Node.js Modules')?.folderCount, 2)
+  assert.equal(byTool.get('Node.js Modules')?.sizeBytes, 300)
+  assert.deepEqual(
+    byTool.get('Node.js Modules')?.items.map((item) => item.path),
+    [
+      'C:\\Users\\User\\Projects\\web-b\\node_modules',
+      'C:\\Users\\User\\Projects\\web-a\\node_modules'
+    ]
+  )
+  assert.equal(byTool.get('Next.js Build Cache')?.folderCount, 1)
+  assert.equal(byTool.get('Next.js Build Cache')?.sizeBytes, 50)
+  assert.equal(byTool.get('Rust Build Target')?.folderCount, 2)
+  assert.equal(byTool.get('Rust Build Target')?.sizeBytes, 100)
+  assert.equal(byTool.get('Python Virtualenv')?.folderCount, 2)
+  assert.equal(byTool.get('Python Virtualenv')?.sizeBytes, 100)
+  assert.equal(byTool.get('.NET Build Output')?.folderCount, 2)
+  assert.equal(byTool.get('.NET Build Output')?.sizeBytes, 40)
+  assert.equal(byTool.get('Gradle Cache')?.folderCount, 1)
+  assert.equal(byTool.get('Gradle Cache')?.sizeBytes, 80)
+  assert.equal(byTool.get('T3 Code')?.folderCount, 1)
+  assert.equal(byTool.get('T3 Code')?.sizeBytes, 10)
+
+  const folderTotal = groups.reduce((sum, group) => sum + group.folderCount, 0)
+  assert.equal(folderTotal, classification.developerItems.length)
+  assert.equal(folderTotal, 11)
+  const groupBytes = groups.reduce((sum, group) => sum + group.sizeBytes, 0)
+  assert.equal(groupBytes, 680)
+  assert.equal(groupBytes, classification.categoryBytes.developer)
+
+  const allPaths = groups.flatMap((group) => group.items.map((item) => item.path))
+  assert.equal(new Set(allPaths).size, allPaths.length)
+
+  const duplicated = groupDeveloperStorageItems([
+    ...classification.developerItems,
+    ...classification.developerItems
+  ])
+  assert.equal(duplicated.length, groups.length)
+  assert.equal(
+    duplicated.reduce((sum, group) => sum + group.folderCount, 0),
+    folderTotal
+  )
+  assert.equal(
+    duplicated.reduce((sum, group) => sum + group.sizeBytes, 0),
+    groupBytes
   )
 })

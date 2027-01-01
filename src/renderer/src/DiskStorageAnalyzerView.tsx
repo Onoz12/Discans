@@ -14,6 +14,10 @@ import {
   type LargeFileItem,
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
+import {
+  groupDeveloperStorageItems,
+  type DeveloperStorageGroup
+} from '../../shared/developer-storage-groups'
 import type { InstalledApplication } from '../../shared/uninstaller'
 import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
 import type { LocalRemovalUpdate } from './disk-storage-cache'
@@ -131,6 +135,51 @@ function getDeveloperSafetyBadgeClass(safety: DeveloperItemSafety): string {
       return 'border-amber-400/30 bg-amber-400/10 text-amber-200'
     case 'caution-runtime':
       return 'border-rose-400/30 bg-rose-400/10 text-rose-200'
+  }
+}
+
+function getDeveloperToolLabel(toolName: string): string {
+  switch (toolName) {
+    case 'Node.js Modules':
+      return t('Node.js Modules')
+    case 'Next.js Build Cache':
+      return t('Next.js Build Cache')
+    case 'Nuxt Build Cache':
+      return t('Nuxt Build Cache')
+    case 'Turborepo Cache':
+      return t('Turborepo Cache')
+    case 'SvelteKit Build Cache':
+      return t('SvelteKit Build Cache')
+    case 'Angular Cache':
+      return t('Angular Cache')
+    case 'Parcel Cache':
+      return t('Parcel Cache')
+    case 'Vite Cache':
+      return t('Vite Cache')
+    case 'Python Bytecode Cache':
+      return t('Python Bytecode Cache')
+    case 'Pytest Cache':
+      return t('Pytest Cache')
+    case 'Mypy Cache':
+      return t('Mypy Cache')
+    case 'Ruff Cache':
+      return t('Ruff Cache')
+    case 'Rust Build Target':
+      return t('Rust Build Target')
+    case '.NET Build Output':
+      return t('.NET Build Output')
+    case 'Python Virtualenv':
+      return t('Python Virtualenv')
+    case 'Android / Gradle Build Output':
+      return t('Android / Gradle Build Output')
+    case 'Android Native Build (.cxx)':
+      return t('Android Native Build (.cxx)')
+    case 'Dart / Flutter Cache':
+      return t('Dart / Flutter Cache')
+    case 'Expo Cache':
+      return t('Expo Cache')
+    default:
+      return toolName
   }
 }
 
@@ -792,13 +841,9 @@ export default function DiskStorageAnalyzerView({
         : result?.applicationSizes?.[application.id] ?? null,
     [result, settings.displaySizeBasis]
   )
-  const developerModalItems = useMemo<DeveloperModalItem[]>(() => {
-    const seenPaths = new Set<string>()
+  const developerAppItems = useMemo<DeveloperModalItem[]>(() => {
     const items: DeveloperModalItem[] = []
     for (const application of applicationsByCategory.developer) {
-      if (application.installLocation) {
-        seenPaths.add(normalizeDeveloperPath(application.installLocation))
-      }
       items.push({
         id: `application:${application.id}`,
         name: application.name,
@@ -811,34 +856,32 @@ export default function DiskStorageAnalyzerView({
         application
       })
     }
-    for (const item of result?.developerItems ?? []) {
-      const normalized = normalizeDeveloperPath(item.path)
-      if (seenPaths.has(normalized)) continue
-      seenPaths.add(normalized)
-      items.push({
-        id: item.id,
-        name: item.name,
-        path: item.path,
-        sizeBytes:
-          settings.displaySizeBasis === 'allocated'
-            ? item.allocatedSizeBytes ?? item.sizeBytes
-            : item.sizeBytes,
-        kind: item.kind,
-        safety: item.safety,
-        toolName: item.toolName,
-        reason: getDeveloperItemReasonLabel(item.reasonKey)
-      })
-    }
     return items
-  }, [applicationsByCategory.developer, getApplicationScanSize, result, settings.displaySizeBasis])
+  }, [applicationsByCategory.developer, getApplicationScanSize])
+  const developerFolderGroups = useMemo(() => {
+    const seenPaths = new Set<string>()
+    for (const application of applicationsByCategory.developer) {
+      if (application.installLocation) {
+        seenPaths.add(normalizeDeveloperPath(application.installLocation))
+      }
+    }
+    const items = (result?.developerItems ?? []).filter(
+      (item) => !seenPaths.has(normalizeDeveloperPath(item.path))
+    )
+    return groupDeveloperStorageItems(items)
+  }, [applicationsByCategory.developer, result])
+  const developerFolderCount = useMemo(
+    () => developerFolderGroups.reduce((sum, group) => sum + group.folderCount, 0),
+    [developerFolderGroups]
+  )
   const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => ({
     game: applicationsByCategory.game.length,
     'mod-tool': applicationsByCategory.mod.length,
-    developer: developerModalItems.length,
+    developer: developerFolderGroups.length + developerAppItems.length,
     microsoft: applicationsByCategory.microsoft.length,
     application: applicationsByCategory['desktop-application'].length,
     media: result?.largeFiles?.length ?? 0
-  }), [applicationsByCategory, developerModalItems.length, result])
+  }), [applicationsByCategory, developerAppItems.length, developerFolderGroups.length, result])
 
   const categoryDetails = useMemo<CategoryDetailsData>(() => {
     if (!activeCategory || !result) return { items: [], hasMoreStorageItems: false }
@@ -1011,13 +1054,18 @@ export default function DiskStorageAnalyzerView({
                       }
                     )
                   : group.key === 'developer'
-                    ? developerModalItems
-                        .slice(0, 4)
-                        .map((item) =>
-                          item.sizeBytes !== null
-                            ? `${item.name} · ${formatBytes(item.sizeBytes, settings.displaySizeUnit)}`
-                            : item.name
-                        )
+                    ? developerFolderGroups.length > 0
+                      ? developerFolderGroups.slice(0, 4).map((folderGroup) => {
+                          const size =
+                            settings.displaySizeBasis === 'allocated'
+                              ? folderGroup.allocatedSizeBytes
+                              : folderGroup.sizeBytes
+                          return `${getDeveloperToolLabel(folderGroup.toolName)} · ${t('{count} klasör · {size}', {
+                            count: folderGroup.folderCount.toLocaleString(getIntlLocale()),
+                            size: formatBytes(size, settings.displaySizeUnit)
+                          })}`
+                        })
+                      : developerAppItems.slice(0, 4).map((item) => item.name)
                     : apps.slice(0, 4).map((app) =>
                         app.source === 'registry'
                           ? app.name
@@ -1046,7 +1094,21 @@ export default function DiskStorageAnalyzerView({
                     </span>
                   </div>
                   <p className="mb-2 text-[11px] text-muted">
-                    {t('{count} öğe listeleniyor', { count: categoryItemCounts[group.key].toLocaleString(getIntlLocale()) })}
+                    {group.key === 'developer'
+                      ? [
+                          t('{groups} grup, {folders} klasör', {
+                            groups: developerFolderGroups.length.toLocaleString(getIntlLocale()),
+                            folders: developerFolderCount.toLocaleString(getIntlLocale())
+                          }),
+                          ...(developerAppItems.length > 0
+                            ? [
+                                t('{count} kurulu program', {
+                                  count: developerAppItems.length.toLocaleString(getIntlLocale())
+                                })
+                              ]
+                            : [])
+                        ].join(' · ')
+                      : t('{count} öğe listeleniyor', { count: categoryItemCounts[group.key].toLocaleString(getIntlLocale()) })}
                   </p>
                   {labels.length > 0 ? (
                     <ul className="space-y-1.5">
@@ -1340,7 +1402,9 @@ export default function DiskStorageAnalyzerView({
       )}
       {activeCategory === 'developer' && (
         <DeveloperToolsModal
-          items={developerModalItems}
+          items={developerAppItems}
+          groups={developerFolderGroups}
+          sizeBasis={settings.displaySizeBasis}
           scanId={scanId}
           sizeUnit={settings.displaySizeUnit}
           sortOrder={settings.listSortOrder}
@@ -1737,8 +1801,10 @@ type DeveloperFilterKey =
 
 function DeveloperToolsModal({
   items,
+  groups,
   scanId,
   sizeUnit,
+  sizeBasis,
   sortOrder,
   onSortOrderChange,
   onClose,
@@ -1746,8 +1812,10 @@ function DeveloperToolsModal({
   onItemRemoved
 }: {
   items: DeveloperModalItem[]
+  groups: DeveloperStorageGroup[]
   scanId: string | null
   sizeUnit: AppSettings['displaySizeUnit']
+  sizeBasis: AppSettings['displaySizeBasis']
   sortOrder: ListSortOrder
   onSortOrderChange: (value: ListSortOrder) => void
   onClose: () => void
@@ -1762,6 +1830,7 @@ function DeveloperToolsModal({
   const [openingItemId, setOpeningItemId] = useState<string | null>(null)
   const [removingItemId, setRemovingItemId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1772,7 +1841,7 @@ function DeveloperToolsModal({
   }, [onClose])
 
   const matchesFilter = useCallback(
-    (item: DeveloperModalItem, key: DeveloperFilterKey) => {
+    (item: { kind: DeveloperItemKind }, key: DeveloperFilterKey) => {
       if (key === 'all') return true
       if (key === 'models-sdks') {
         return item.kind === 'ai-model-cache' || item.kind === 'sdk-toolchain'
@@ -1794,7 +1863,37 @@ function DeveloperToolsModal({
     []
   )
 
-  const visibleItems = useMemo(() => {
+  const getGroupSize = useCallback(
+    (group: DeveloperStorageGroup) =>
+      sizeBasis === 'allocated' ? group.allocatedSizeBytes : group.sizeBytes,
+    [sizeBasis]
+  )
+
+  const toModalItem = useCallback(
+    (item: DeveloperStorageGroup['items'][number]): DeveloperModalItem => ({
+      id: item.id,
+      name: item.name,
+      path: item.path,
+      sizeBytes:
+        sizeBasis === 'allocated' ? item.allocatedSizeBytes ?? item.sizeBytes : item.sizeBytes,
+      kind: item.kind,
+      safety: item.safety,
+      toolName: item.toolName,
+      reason: getDeveloperItemReasonLabel(item.reasonKey)
+    }),
+    [sizeBasis]
+  )
+
+  const toggleGroup = useCallback((groupId: string) => {
+    setExpandedGroupIds((current) => {
+      const next = new Set(current)
+      if (next.has(groupId)) next.delete(groupId)
+      else next.add(groupId)
+      return next
+    })
+  }, [])
+
+  const visibleApps = useMemo(() => {
     const locale = getIntlLocale()
     const query = search.trim().toLocaleLowerCase(locale)
     return sortListItems(
@@ -1809,6 +1908,35 @@ function DeveloperToolsModal({
       sortOrder
     )
   }, [filter, items, matchesFilter, search, sortOrder])
+
+  const visibleGroups = useMemo(() => {
+    const locale = getIntlLocale()
+    const query = search.trim().toLocaleLowerCase(locale)
+    const entries = groups
+      .filter((group) => matchesFilter(group, filter))
+      .filter(
+        (group) =>
+          !query ||
+          getDeveloperToolLabel(group.toolName).toLocaleLowerCase(locale).includes(query) ||
+          group.toolName.toLocaleLowerCase(locale).includes(query) ||
+          group.items.some(
+            (item) =>
+              item.name.toLocaleLowerCase(locale).includes(query) ||
+              item.path.toLocaleLowerCase(locale).includes(query)
+          )
+      )
+      .map((group) => ({
+        group,
+        name: getDeveloperToolLabel(group.toolName),
+        sizeBytes: getGroupSize(group)
+      }))
+    return sortListItems(entries, sortOrder)
+  }, [filter, getGroupSize, groups, matchesFilter, search, sortOrder])
+
+  const visibleFolderCount = useMemo(
+    () => visibleGroups.reduce((sum, entry) => sum + entry.group.folderCount, 0),
+    [visibleGroups]
+  )
 
   async function handleOpenItem(item: DeveloperModalItem) {
     if (!item.path) return
@@ -1881,9 +2009,19 @@ function DeveloperToolsModal({
           <div className="min-w-0">
             <h2 className="text-xl font-semibold">{t('Kodlama ve geliştirici araçları')}</h2>
             <p className="mt-1 text-xs text-muted">
-              {t('{count} öğe · boyuta göre sıralandı', {
-                count: visibleItems.length.toLocaleString(getIntlLocale())
-              })}
+              {[
+                t('{groups} grup, {folders} klasör', {
+                  groups: visibleGroups.length.toLocaleString(getIntlLocale()),
+                  folders: visibleFolderCount.toLocaleString(getIntlLocale())
+                }),
+                ...(visibleApps.length > 0
+                  ? [
+                      t('{count} kurulu program', {
+                        count: visibleApps.length.toLocaleString(getIntlLocale())
+                      })
+                    ]
+                  : [])
+              ].join(' · ')}
             </p>
           </div>
           <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
@@ -1892,7 +2030,9 @@ function DeveloperToolsModal({
         </header>
         <div className="flex flex-wrap gap-2 border-b border-white/10 px-5 py-3">
           {filterOptions.map((option) => {
-            const count = items.filter((item) => matchesFilter(item, option.key)).length
+            const count =
+              items.filter((item) => matchesFilter(item, option.key)).length +
+              groups.filter((group) => matchesFilter(group, option.key)).length
             return (
               <button
                 key={option.key}
@@ -1911,7 +2051,7 @@ function DeveloperToolsModal({
         </div>
         <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
           <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
-          {items.length > 1 && (
+          {items.length + groups.length > 1 && (
             <input
               className="min-h-9 min-w-48 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
               type="search"
@@ -1927,83 +2067,209 @@ function DeveloperToolsModal({
             <ReportableError message={error} />
           </p>
         )}
-        {visibleItems.length === 0 ? (
+        {visibleApps.length === 0 && visibleGroups.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">
             {t('Bu filtrede gösterilecek geliştirici öğesi yok.')}
           </p>
         ) : (
           <div className="category-details-list max-h-[65vh] flex-1 overflow-y-auto p-3" role="list">
-            <div className="space-y-2">
-              {visibleItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="category-detail-row flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5"
-                  role="listitem"
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    onContextMenu(item)
-                  }}
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-canvas text-[11px] font-bold text-cyan-300">
-                    DEV
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium">{item.name}</p>
-                      <span className="rounded-md border border-white/10 bg-canvas px-1.5 py-0.5 text-[10px] text-muted">
-                        {item.toolName}
+            {visibleApps.length > 0 && (
+              <section className="mb-4">
+                <h3 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted">
+                  {t('Kurulu programlar')} ({visibleApps.length.toLocaleString(getIntlLocale())})
+                </h3>
+                <div className="space-y-2">
+                  {visibleApps.map((item) => (
+                    <div
+                      key={item.id}
+                      className="category-detail-row flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5"
+                      role="listitem"
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        onContextMenu(item)
+                      }}
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-canvas text-[11px] font-bold text-cyan-300">
+                        DEV
                       </span>
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${getDeveloperSafetyBadgeClass(item.safety)}`}
-                      >
-                        {getDeveloperSafetyLabel(item.safety)}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-sm font-medium">{item.name}</p>
+                          <span className="rounded-md border border-white/10 bg-canvas px-1.5 py-0.5 text-[10px] text-muted">
+                            {item.toolName}
+                          </span>
+                          <span
+                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${getDeveloperSafetyBadgeClass(item.safety)}`}
+                          >
+                            {getDeveloperSafetyLabel(item.safety)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-muted">
+                          {item.sizeBytes === null
+                            ? t('Boyut bilinmiyor')
+                            : formatBytes(item.sizeBytes, sizeUnit)}{' '}
+                          · {item.reason}
+                        </p>
+                        {item.path && (
+                          <p className="mt-0.5 truncate text-[10px] text-muted" title={item.path}>
+                            {item.path}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          className="button-secondary shrink-0 px-3 text-xs"
+                          disabled={
+                            !item.path ||
+                            openingItemId === item.id ||
+                            (item.application
+                              ? item.application.installationState === 'orphaned' ||
+                                !window.uninstaller?.openInstallLocation
+                              : !window.diskStorageAnalyzer?.openInExplorer)
+                          }
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void handleOpenItem(item)
+                          }}
+                        >
+                          {openingItemId === item.id ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+                        </button>
+                        <button
+                          className="button-danger shrink-0 px-3 text-xs"
+                          disabled={!item.path || removingItemId === item.id}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void handleRemoveItem(item)
+                          }}
+                        >
+                          {removingItemId === item.id ? t('İşleniyor…') : t('Sil / Kaldır')}
+                        </button>
+                      </div>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-muted">
-                      {item.sizeBytes === null
-                        ? t('Boyut bilinmiyor')
-                        : formatBytes(item.sizeBytes, sizeUnit)}{' '}
-                      · {item.reason}
-                    </p>
-                    {item.path && (
-                      <p className="mt-0.5 truncate text-[10px] text-muted" title={item.path}>
-                        {item.path}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <button
-                      className="button-secondary shrink-0 px-3 text-xs"
-                      disabled={
-                        !item.path ||
-                        openingItemId === item.id ||
-                        (item.application
-                          ? item.application.installationState === 'orphaned' ||
-                            !window.uninstaller?.openInstallLocation
-                          : !window.diskStorageAnalyzer?.openInExplorer)
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        void handleOpenItem(item)
-                      }}
-                    >
-                      {openingItemId === item.id ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
-                    </button>
-                    <button
-                      className="button-danger shrink-0 px-3 text-xs"
-                      disabled={!item.path || removingItemId === item.id}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        void handleRemoveItem(item)
-                      }}
-                    >
-                      {removingItemId === item.id ? t('İşleniyor…') : t('Sil / Kaldır')}
-                    </button>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </section>
+            )}
+            {visibleGroups.length > 0 && (
+              <section>
+                <h3 className="mb-2 flex flex-wrap items-center gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted">
+                  <span>{t('Toplanan klasörler')}</span>
+                  <span className="font-normal normal-case">
+                    {t('{count} klasör', {
+                      count: visibleFolderCount.toLocaleString(getIntlLocale())
+                    })}
+                  </span>
+                </h3>
+                <div className="space-y-2">
+                  {visibleGroups.map(({ group, name }) => {
+                    const expanded = expandedGroupIds.has(group.id)
+                    return (
+                      <div
+                        key={group.id}
+                        className="rounded-xl border border-white/10"
+                        role="listitem"
+                      >
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/5"
+                          aria-expanded={expanded}
+                          onClick={() => toggleGroup(group.id)}
+                        >
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-canvas text-[11px] font-bold text-cyan-300">
+                            DIR
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-sm font-medium">{name}</p>
+                              <span
+                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${getDeveloperSafetyBadgeClass(group.safety)}`}
+                              >
+                                {getDeveloperSafetyLabel(group.safety)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-xs text-muted">
+                              {t('{count} klasör · {size}', {
+                                count: group.folderCount.toLocaleString(getIntlLocale()),
+                                size: formatBytes(getGroupSize(group), sizeUnit)
+                              })}{' '}
+                              · {getDeveloperItemReasonLabel(group.reasonKey)}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-xs text-muted" aria-hidden="true">
+                            {expanded ? '▾' : '▸'}
+                          </span>
+                          <span className="sr-only">
+                            {expanded ? t('Klasörleri gizle') : t('Klasörleri göster')}
+                          </span>
+                        </button>
+                        {expanded && (
+                          <ul className="space-y-2 border-t border-white/10 p-3">
+                            {group.items.map((rawItem) => {
+                              const item = toModalItem(rawItem)
+                              return (
+                                <li
+                                  key={item.id}
+                                  className="category-detail-row flex items-center gap-3 rounded-xl border border-transparent px-3 py-2"
+                                  onContextMenu={(event) => {
+                                    event.preventDefault()
+                                    event.stopPropagation()
+                                    onContextMenu(item)
+                                  }}
+                                >
+                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-canvas text-[10px] font-bold text-cyan-300">
+                                    DIR
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-sm font-medium">{item.name}</p>
+                                    {item.path && (
+                                      <p className="mt-0.5 truncate text-[10px] text-muted" title={item.path}>
+                                        {item.path}
+                                      </p>
+                                    )}
+                                    <p className="mt-0.5 text-xs text-muted">
+                                      {item.sizeBytes === null
+                                        ? t('Boyut bilinmiyor')
+                                        : formatBytes(item.sizeBytes, sizeUnit)}
+                                    </p>
+                                  </div>
+                                  <div className="flex shrink-0 gap-2">
+                                    <button
+                                      className="button-secondary shrink-0 px-3 text-xs"
+                                      disabled={
+                                        !item.path ||
+                                        openingItemId === item.id ||
+                                        !window.diskStorageAnalyzer?.openInExplorer
+                                      }
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        void handleOpenItem(item)
+                                      }}
+                                    >
+                                      {openingItemId === item.id ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+                                    </button>
+                                    <button
+                                      className="button-danger shrink-0 px-3 text-xs"
+                                      disabled={!item.path || removingItemId === item.id}
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        void handleRemoveItem(item)
+                                      }}
+                                    >
+                                      {removingItemId === item.id ? t('İşleniyor…') : t('Sil / Kaldır')}
+                                    </button>
+                                  </div>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>

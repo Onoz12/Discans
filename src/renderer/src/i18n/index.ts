@@ -3264,7 +3264,34 @@ Object.assign(en, {
   'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
     'Rebuildable project build or package cache.',
   'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
-    'Developer toolchain, SDK, or container disk data.'
+    'Developer toolchain, SDK, or container disk data.',
+  '{groups} grup, {folders} klasör': '{groups} group(s), {folders} folders',
+  '{count} kurulu program': '{count} installed program(s)',
+  'Kurulu programlar': 'Installed programs',
+  'Toplanan klasörler': 'Collected folders',
+  '{count} klasör': '{count} folder(s)',
+  'Klasörleri göster': 'Show folders',
+  'Klasörleri gizle': 'Hide folders',
+  '{count} klasör · {size}': '{count} folder(s) · {size}',
+  'Node.js Modules': 'Node.js Modules',
+  'Next.js Build Cache': 'Next.js Build Cache',
+  'Nuxt Build Cache': 'Nuxt Build Cache',
+  'Turborepo Cache': 'Turborepo Cache',
+  'SvelteKit Build Cache': 'SvelteKit Build Cache',
+  'Angular Cache': 'Angular Cache',
+  'Parcel Cache': 'Parcel Cache',
+  'Vite Cache': 'Vite Cache',
+  'Python Bytecode Cache': 'Python Bytecode Cache',
+  'Pytest Cache': 'Pytest Cache',
+  'Mypy Cache': 'Mypy Cache',
+  'Ruff Cache': 'Ruff Cache',
+  'Rust Build Target': 'Rust Build Target',
+  '.NET Build Output': '.NET Build Output',
+  'Python Virtualenv': 'Python Virtualenv',
+  'Android / Gradle Build Output': 'Android / Gradle Build Output',
+  'Android Native Build (.cxx)': 'Android Native Build (.cxx)',
+  'Dart / Flutter Cache': 'Dart / Flutter Cache',
+  'Expo Cache': 'Expo Cache'
 })
 
 Object.assign(de, {
@@ -3294,7 +3321,34 @@ Object.assign(de, {
   'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
     'Wiederherstellbarer Projekt-Build- oder Paket-Cache.',
   'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
-    'Entwickler-Toolchain-, SDK- oder Container-Speicherplatz.'
+    'Entwickler-Toolchain-, SDK- oder Container-Speicherplatz.',
+  '{groups} grup, {folders} klasör': '{groups} Gruppe(n), {folders} Ordner',
+  '{count} kurulu program': '{count} installierte Programm(e)',
+  'Kurulu programlar': 'Installierte Programme',
+  'Toplanan klasörler': 'Gesammelte Ordner',
+  '{count} klasör': '{count} Ordner',
+  'Klasörleri göster': 'Ordner anzeigen',
+  'Klasörleri gizle': 'Ordner ausblenden',
+  '{count} klasör · {size}': '{count} Ordner · {size}',
+  'Node.js Modules': 'Node.js-Module',
+  'Next.js Build Cache': 'Next.js-Build-Cache',
+  'Nuxt Build Cache': 'Nuxt-Build-Cache',
+  'Turborepo Cache': 'Turborepo-Cache',
+  'SvelteKit Build Cache': 'SvelteKit-Build-Cache',
+  'Angular Cache': 'Angular-Cache',
+  'Parcel Cache': 'Parcel-Cache',
+  'Vite Cache': 'Vite-Cache',
+  'Python Bytecode Cache': 'Python-Bytecode-Cache',
+  'Pytest Cache': 'Pytest-Cache',
+  'Mypy Cache': 'Mypy-Cache',
+  'Ruff Cache': 'Ruff-Cache',
+  'Rust Build Target': 'Rust-Build-Ziel',
+  '.NET Build Output': '.NET-Build-Ausgabe',
+  'Python Virtualenv': 'Python-Virtualenv',
+  'Android / Gradle Build Output': 'Android-/Gradle-Build-Ausgabe',
+  'Android Native Build (.cxx)': 'Android-Nativ-Build (.cxx)',
+  'Dart / Flutter Cache': 'Dart-/Flutter-Cache',
+  'Expo Cache': 'Expo-Cache'
 })
 
 Object.assign(es, {
@@ -3324,7 +3378,34 @@ Object.assign(es, {
   'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
     'Caché regenerable de compilación de proyecto o paquetes.',
   'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
-    'Espacio de disco de SDK, cadena de herramientas o contenedores.'
+    'Espacio de disco de SDK, cadena de herramientas o contenedores.',
+  '{groups} grup, {folders} klasör': '{groups} grupo(s), {folders} carpeta(s)',
+  '{count} kurulu program': '{count} programa(s) instalado(s)',
+  'Kurulu programlar': 'Programas instalados',
+  'Toplanan klasörler': 'Carpetas recopiladas',
+  '{count} klasör': '{count} carpeta(s)',
+  'Klasörleri göster': 'Mostrar carpetas',
+  'Klasörleri gizle': 'Ocultar carpetas',
+  '{count} klasör · {size}': '{count} carpeta(s) · {size}',
+  'Node.js Modules': 'Módulos de Node.js',
+  'Next.js Build Cache': 'Caché de compilación de Next.js',
+  'Nuxt Build Cache': 'Caché de compilación de Nuxt',
+  'Turborepo Cache': 'Caché de Turborepo',
+  'SvelteKit Build Cache': 'Caché de compilación de SvelteKit',
+  'Angular Cache': 'Caché de Angular',
+  'Parcel Cache': 'Caché de Parcel',
+  'Vite Cache': 'Caché de Vite',
+  'Python Bytecode Cache': 'Caché de código de bytes de Python',
+  'Pytest Cache': 'Caché de Pytest',
+  'Mypy Cache': 'Caché de Mypy',
+  'Ruff Cache': 'Caché de Ruff',
+  'Rust Build Target': 'Destino de compilación de Rust',
+  '.NET Build Output': 'Salida de compilación de .NET',
+  'Python Virtualenv': 'Entorno virtual de Python',
+  'Android / Gradle Build Output': 'Salida de compilación de Android / Gradle',
+  'Android Native Build (.cxx)': 'Compilación nativa de Android (.cxx)',
+  'Dart / Flutter Cache': 'Caché de Dart / Flutter',
+  'Expo Cache': 'Caché de Expo'
 })
 
 Object.assign(fr, {
@@ -3354,7 +3435,34 @@ Object.assign(fr, {
   'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
     'Cache de build projet ou de paquets reconstructible.',
   'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
-    'Espace disque de chaîne d’outils, SDK ou conteneur.'
+    'Espace disque de chaîne d’outils, SDK ou conteneur.',
+  '{groups} grup, {folders} klasör': '{groups} groupe(s), {folders} dossier(s)',
+  '{count} kurulu program': '{count} programme(s) installé(s)',
+  'Kurulu programlar': 'Programmes installés',
+  'Toplanan klasörler': 'Dossiers collectés',
+  '{count} klasör': '{count} dossier(s)',
+  'Klasörleri göster': 'Afficher les dossiers',
+  'Klasörleri gizle': 'Masquer les dossiers',
+  '{count} klasör · {size}': '{count} dossier(s) · {size}',
+  'Node.js Modules': 'Modules Node.js',
+  'Next.js Build Cache': 'Cache de build Next.js',
+  'Nuxt Build Cache': 'Cache de build Nuxt',
+  'Turborepo Cache': 'Cache Turborepo',
+  'SvelteKit Build Cache': 'Cache de build SvelteKit',
+  'Angular Cache': 'Cache Angular',
+  'Parcel Cache': 'Cache Parcel',
+  'Vite Cache': 'Cache Vite',
+  'Python Bytecode Cache': 'Cache de bytecode Python',
+  'Pytest Cache': 'Cache Pytest',
+  'Mypy Cache': 'Cache Mypy',
+  'Ruff Cache': 'Cache Ruff',
+  'Rust Build Target': 'Cible de build Rust',
+  '.NET Build Output': 'Sortie de build .NET',
+  'Python Virtualenv': 'Environnement virtuel Python',
+  'Android / Gradle Build Output': 'Sortie de build Android / Gradle',
+  'Android Native Build (.cxx)': 'Build natif Android (.cxx)',
+  'Dart / Flutter Cache': 'Cache Dart / Flutter',
+  'Expo Cache': 'Cache Expo'
 })
 
 Object.assign(ru, {
@@ -3384,7 +3492,34 @@ Object.assign(ru, {
   'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
     'Восстанавливаемый кэш сборки проекта или пакетов.',
   'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
-    'Данные инструментария разработчика, SDK или контейнеров.'
+    'Данные инструментария разработчика, SDK или контейнеров.',
+  '{groups} grup, {folders} klasör': 'Групп: {groups}, папок: {folders}',
+  '{count} kurulu program': 'Установленных программ: {count}',
+  'Kurulu programlar': 'Установленные программы',
+  'Toplanan klasörler': 'Собранные папки',
+  '{count} klasör': 'Папок: {count}',
+  'Klasörleri göster': 'Показать папки',
+  'Klasörleri gizle': 'Скрыть папки',
+  '{count} klasör · {size}': 'Папок: {count} · {size}',
+  'Node.js Modules': 'Модули Node.js',
+  'Next.js Build Cache': 'Кэш сборки Next.js',
+  'Nuxt Build Cache': 'Кэш сборки Nuxt',
+  'Turborepo Cache': 'Кэш Turborepo',
+  'SvelteKit Build Cache': 'Кэш сборки SvelteKit',
+  'Angular Cache': 'Кэш Angular',
+  'Parcel Cache': 'Кэш Parcel',
+  'Vite Cache': 'Кэш Vite',
+  'Python Bytecode Cache': 'Кэш байт-кода Python',
+  'Pytest Cache': 'Кэш Pytest',
+  'Mypy Cache': 'Кэш Mypy',
+  'Ruff Cache': 'Кэш Ruff',
+  'Rust Build Target': 'Цель сборки Rust',
+  '.NET Build Output': 'Вывод сборки .NET',
+  'Python Virtualenv': 'Виртуальное окружение Python',
+  'Android / Gradle Build Output': 'Вывод сборки Android / Gradle',
+  'Android Native Build (.cxx)': 'Нативная сборка Android (.cxx)',
+  'Dart / Flutter Cache': 'Кэш Dart / Flutter',
+  'Expo Cache': 'Кэш Expo'
 })
 
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }

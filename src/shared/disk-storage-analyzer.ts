@@ -470,6 +470,111 @@ export function classifyStorageInventory(
   }
 }
 
+export function summarizeDiskStorageFiles(
+  nodes: readonly DiskStorageNode[]
+): StorageCategoryFileSummaries {
+  const createSummary = (): DiskStorageFileSummary => ({
+    count: 0,
+    largeFileBytes: 0,
+    topFiles: []
+  })
+  const summaries: StorageCategoryFileSummaries = {
+    game: createSummary(),
+    application: createSummary(),
+    microsoft: createSummary(),
+    'mod-tool': createSummary(),
+    document: createSummary(),
+    media: createSummary(),
+    other: createSummary()
+  }
+  const recordLargestFile = (
+    topFiles: DiskStorageFileSummary['topFiles'],
+    node: DiskStorageNode
+  ) => {
+    const index = topFiles.findIndex(
+      (file) =>
+        node.sizeBytes > file.sizeBytes ||
+        (node.sizeBytes === file.sizeBytes && node.name.localeCompare(file.name) < 0)
+    )
+    if (index === -1) {
+      if (topFiles.length < 4) {
+        topFiles.push({
+          name: node.name,
+          path: node.path,
+          sizeBytes: node.sizeBytes,
+          category: node.category
+        })
+      }
+      return
+    }
+    topFiles.splice(index, 0, {
+      name: node.name,
+      path: node.path,
+      sizeBytes: node.sizeBytes,
+      category: node.category
+    })
+    if (topFiles.length > 4) topFiles.pop()
+  }
+
+  const pending = [...nodes]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (!node) continue
+    if (node.type === 'file') {
+      summaries[node.category].count += 1
+      recordLargestFile(summaries[node.category].topFiles, node)
+      if (node.category === 'media') {
+        summaries.media.largeFileBytes += node.sizeBytes
+      }
+    } else {
+      pending.push(...node.children)
+    }
+  }
+  return summaries
+}
+
+export function removeDiskStoragePathsLocally(
+  result: DiskStorageResult,
+  targetPaths: readonly string[],
+  applications: readonly InstalledApplication[]
+): {
+  result: DiskStorageResult
+  removedNodes: DiskStorageNode[]
+  missedPaths: string[]
+} {
+  const uniqueTargets: Array<{ original: string; normalized: string }> = []
+  const seen = new Set<string>()
+  for (const targetPath of targetPaths) {
+    const normalized = comparablePath(targetPath)
+    if (!normalized || seen.has(normalized)) continue
+    seen.add(normalized)
+    uniqueTargets.push({ original: targetPath, normalized })
+  }
+  uniqueTargets.sort((left, right) => left.normalized.length - right.normalized.length)
+
+  const minimalTargets: Array<{ original: string; normalized: string }> = []
+  for (const target of uniqueTargets) {
+    if (minimalTargets.some((parent) => isSameOrDescendantPath(parent.normalized, target.normalized))) {
+      continue
+    }
+    minimalTargets.push(target)
+  }
+
+  let currentResult = result
+  const removedNodes: DiskStorageNode[] = []
+  const missedPaths: string[] = []
+  for (const target of minimalTargets) {
+    const update = removeDiskStoragePathLocally(currentResult, target.original, applications)
+    if (update) {
+      currentResult = update.result
+      removedNodes.push(update.removedNode)
+    } else {
+      missedPaths.push(target.original)
+    }
+  }
+  return { result: currentResult, removedNodes, missedPaths }
+}
+
 export function removeDiskStoragePathLocally(
   result: DiskStorageResult,
   targetPath: string,
@@ -608,6 +713,10 @@ export interface DiskStorageAnalyzerApi {
   }>
   scan(path: string, options?: DiskStorageScanOptions): Promise<DiskStorageScanSummary>
   probeFolderState(folderPath: string): Promise<DiskStorageFolderState>
+  getDriveSpace?: (folderPath: string) => Promise<{
+    driveTotalBytes: number | null
+    driveFreeBytes: number | null
+  }>
   findDuplicates(scanId: string): Promise<DuplicateScanResult>
   getResultChunk(scanId: string, offset: number, limit: number): Promise<DiskStorageNodeRecord[]>
   releaseResult(scanId: string): Promise<void>

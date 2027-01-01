@@ -37,6 +37,8 @@ const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   scan: (folderPath) => ipcRenderer.invoke('disk-storage-analyzer:scan', folderPath),
   probeFolderState: (folderPath) =>
     ipcRenderer.invoke('disk-storage-analyzer:probe-folder-state', folderPath),
+  getDriveSpace: (folderPath) =>
+    ipcRenderer.invoke('disk-storage-analyzer:get-drive-space', folderPath),
   findDuplicates: (scanId) =>
     ipcRenderer.invoke('disk-storage-analyzer:find-duplicates', scanId),
   getResultChunk: (scanId, offset, limit): Promise<DiskStorageNodeRecord[]> =>

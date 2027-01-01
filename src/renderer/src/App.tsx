@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type {
-  DiskStorageLocation,
-  DiskStorageResult,
-  DiskStorageScanSummary,
-  StorageCategoryFileSummaries
+import {
+  removeDiskStoragePathsLocally,
+  summarizeDiskStorageFiles,
+  type DiskStorageLocation,
+  type DiskStorageResult,
+  type DiskStorageScanSummary,
+  type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { TempCleanResult } from '../../shared/quick-cleaner'
 import {
@@ -20,7 +22,8 @@ import {
   estimateDiskStorageCacheBytes,
   loadDiskStorageSnapshot,
   saveDiskStorageSnapshot,
-  type CachedDiskSnapshot
+  type CachedDiskSnapshot,
+  type LocalRemovalUpdate
 } from './disk-storage-cache'
 import MigratorSection from './MigratorSection'
 import ModuleErrorBoundary from './ModuleErrorBoundary'
@@ -176,8 +179,27 @@ export default function App() {
     }
   }, [])
 
+  const refreshLocations = useCallback(async () => {
+    const api = window.diskStorageAnalyzer
+    if (!desktopAvailable || !api) return
+    try {
+      const availableLocations = await api.listLocations()
+      setLocations(availableLocations)
+      setSelectedDisk((current) =>
+        availableLocations.some((location) => location.path === current)
+          ? current
+          : availableLocations[0]?.path ?? current
+      )
+    } catch {
+      // Keep the current drive list when a background refresh fails.
+    }
+  }, [desktopAvailable])
+
   useEffect(() => {
-    const refresh = () => void refreshQuarantineSummary()
+    const refresh = () => {
+      void refreshQuarantineSummary()
+      void refreshLocations()
+    }
     refresh()
     window.addEventListener('focus', refresh)
     window.addEventListener(QUARANTINE_CHANGED_EVENT, refresh)
@@ -185,7 +207,7 @@ export default function App() {
       window.removeEventListener('focus', refresh)
       window.removeEventListener(QUARANTINE_CHANGED_EVENT, refresh)
     }
-  }, [refreshQuarantineSummary])
+  }, [refreshLocations, refreshQuarantineSummary])
 
   useEffect(() => {
     const timers = new Map<number, number>()
@@ -391,7 +413,8 @@ export default function App() {
     fileSummaries?: StorageCategoryFileSummaries,
     modFolders?: DiskStorageScanSummary['modFolders'],
     isStale = false,
-    scanMeta?: { scannedAt: number; folderState: DiskStorageFolderState }
+    scanMeta?: { scannedAt: number; folderState?: DiskStorageFolderState },
+    localUpdate?: LocalRemovalUpdate | null
   ) => {
     setDashboardResult(result)
     if (!result) {
@@ -402,7 +425,7 @@ export default function App() {
     if (isStale) {
       const snapshot =
         cachedSnapshot?.result.rootPath === result.rootPath
-          ? { ...cachedSnapshot, result, isStale: true }
+          ? { ...cachedSnapshot, result, isStale: true, lastLocalUpdate: undefined }
           : null
       if (snapshot) {
         setCachedSnapshot(snapshot)
@@ -414,15 +437,29 @@ export default function App() {
       }
       return
     }
-    if (fileSummaries && modFolders) {
+    const resolvedFileSummaries = fileSummaries ?? (
+      cachedSnapshot?.result.rootPath === result.rootPath
+        ? cachedSnapshot.fileSummaries
+        : undefined
+    )
+    const resolvedModFolders = modFolders ?? (
+      cachedSnapshot?.result.rootPath === result.rootPath
+        ? cachedSnapshot.modFolders
+        : undefined
+    )
+    if (resolvedFileSummaries && resolvedModFolders) {
       const snapshot: CachedDiskSnapshot = {
         result,
-        fileSummaries,
-        modFolders,
+        fileSummaries: resolvedFileSummaries,
+        modFolders: resolvedModFolders,
         cachedAt: Date.now(),
-        scannedAt: scanMeta?.scannedAt ?? Date.now(),
-        folderState: scanMeta?.folderState,
-        isStale: false
+        scannedAt: scanMeta?.scannedAt ?? cachedSnapshot?.scannedAt ?? Date.now(),
+        folderState: scanMeta?.folderState ?? cachedSnapshot?.folderState,
+        isStale: false,
+        lastLocalUpdate:
+          localUpdate === null
+            ? undefined
+            : localUpdate ?? cachedSnapshot?.lastLocalUpdate
       }
       setCachedSnapshot(snapshot)
       void saveDiskStorageSnapshot(getDiskCacheKey(result.rootPath), snapshot).catch(
@@ -491,6 +528,70 @@ export default function App() {
       const result: TempCleanResult = await window.quickCleaner.cleanTemp(scan.scanId)
       if (result.undoId) announceQuarantineChanged()
       setTempUndoId(result.undoId ?? null)
+      if (
+        result.status === 'completed' &&
+        result.removedPaths &&
+        result.removedPaths.length > 0 &&
+        cachedSnapshot &&
+        normalizeFolderPath(cachedSnapshot.result.rootPath) === normalizeFolderPath(targetFolder)
+      ) {
+        const applications = await window.uninstaller
+          ?.listInstalledApplications()
+          .then((response) => response.applications)
+          .catch(() => [])
+        const batchUpdate = removeDiskStoragePathsLocally(
+          cachedSnapshot.result,
+          result.removedPaths,
+          applications
+        )
+        if (batchUpdate.removedNodes.length > 0 && batchUpdate.missedPaths.length === 0) {
+          const nextFileSummaries = summarizeDiskStorageFiles(batchUpdate.result.children)
+          const [probedState, driveSpace] = await Promise.all([
+            window.diskStorageAnalyzer
+              ?.probeFolderState?.(batchUpdate.result.rootPath)
+              .catch(() => undefined),
+            window.diskStorageAnalyzer
+              ?.getDriveSpace?.(batchUpdate.result.rootPath)
+              .catch(() => undefined)
+          ])
+          const syncedResult: DiskStorageResult = driveSpace
+            ? {
+                ...batchUpdate.result,
+                driveTotalBytes: driveSpace.driveTotalBytes,
+                driveFreeBytes: driveSpace.driveFreeBytes
+              }
+            : batchUpdate.result
+          const localUpdate: LocalRemovalUpdate = {
+            itemName: batchUpdate.removedNodes[0].name,
+            itemCount: batchUpdate.removedNodes.length,
+            sizeBytes: batchUpdate.removedNodes.reduce((sum, node) => sum + node.sizeBytes, 0),
+            action: result.undoId ? 'quarantined' : 'deleted',
+            updatedAt: Date.now()
+          }
+          const nextFolderState: DiskStorageFolderState | undefined = probedState
+            ? {
+                ...probedState,
+                totalBytes: syncedResult.totalBytes,
+                fileCount: syncedResult.fileCount,
+                folderCount: syncedResult.folderCount
+              }
+            : cachedSnapshot.folderState
+          if (selectedDiskRef.current === targetFolder) {
+            handleScanResult(
+              syncedResult,
+              nextFileSummaries,
+              cachedSnapshot.modFolders,
+              false,
+              {
+                scannedAt: cachedSnapshot.scannedAt ?? cachedSnapshot.cachedAt,
+                folderState: nextFolderState
+              },
+              localUpdate
+            )
+          }
+        }
+      }
+      if (result.status === 'completed') void refreshLocations()
       if (result.deletedFiles > 0) {
         const toast =
           result.undoId
@@ -529,7 +630,10 @@ export default function App() {
     setMessage('')
     try {
       const result = await window.quickCleaner.emptyRecycleBin()
-      if (result === 'completed') announceToast(t('Çöp Kutusu boşaltıldı.'))
+      if (result === 'completed') {
+        announceToast(t('Çöp Kutusu boşaltıldı.'))
+        void refreshLocations()
+      }
       setMessage(result === 'completed' ? t('Çöp Kutusu boşaltıldı.') : t('İşlem iptal edildi.'))
     } catch (cause) {
       setError(getErrorMessage(cause))
@@ -550,6 +654,7 @@ export default function App() {
     try {
       const result = await window.quickCleaner.undoTempCleanup(tempUndoId)
       announceQuarantineChanged()
+      void refreshLocations()
       setTempUndoId(null)
       setMessage(
         t('{count} files restored.', { count: result.restoredFiles ?? 0 }) +
@@ -874,6 +979,7 @@ export default function App() {
               cachedSnapshot={cachedSnapshot}
               settings={settings}
               onResult={handleScanResult}
+              onRefreshLocations={refreshLocations}
               onBusyChange={handleScanBusy}
               onPreparingChange={handlePreparingResults}
               onSettingsChange={(nextSettings) => void updateSettings(nextSettings)}

@@ -20,6 +20,7 @@ export interface TempCleanResult {
   skippedFiles: number
   undoId?: string
   restoredFiles?: number
+  removedPaths?: string[]
 }
 
 export interface QuickCleanerApi {

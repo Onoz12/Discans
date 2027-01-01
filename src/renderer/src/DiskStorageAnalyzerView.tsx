@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
   removeDiskStoragePathLocally,
+  summarizeDiskStorageFiles,
   type DiskStorageNode,
   type DiskStorageProgress,
   type DiskStorageResult,
@@ -13,6 +14,7 @@ import {
 } from '../../shared/disk-storage-analyzer'
 import type { InstalledApplication } from '../../shared/uninstaller'
 import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
+import type { LocalRemovalUpdate } from './disk-storage-cache'
 import type { AppSettings, ListSortOrder } from '../../shared/app-settings'
 import type {
   NativeContextMenuAction,
@@ -114,6 +116,7 @@ interface DiskStorageAnalyzerViewProps {
     scannedAt?: number
     folderState?: DiskStorageFolderState
     isStale?: boolean
+    lastLocalUpdate?: LocalRemovalUpdate
   } | null
   settings: AppSettings
   onResult: (
@@ -121,8 +124,10 @@ interface DiskStorageAnalyzerViewProps {
     fileSummaries?: StorageCategoryFileSummaries,
     modFolders?: DiskStorageScanSummary['modFolders'],
     isStale?: boolean,
-    scanMeta?: { scannedAt: number; folderState: DiskStorageFolderState }
+    scanMeta?: { scannedAt: number; folderState?: DiskStorageFolderState },
+    localUpdate?: LocalRemovalUpdate | null
   ) => void
+  onRefreshLocations?: () => Promise<void> | void
   onBusyChange: (busy: boolean) => void
   onPreparingChange: (preparing: boolean) => void
   onSettingsChange: (settings: AppSettings) => void
@@ -138,6 +143,7 @@ export default function DiskStorageAnalyzerView({
   cachedSnapshot,
   settings,
   onResult,
+  onRefreshLocations,
   onBusyChange,
   onPreparingChange,
   onSettingsChange,
@@ -157,6 +163,7 @@ export default function DiskStorageAnalyzerView({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [dataStale, setDataStale] = useState(false)
+  const [lastLocalUpdate, setLastLocalUpdate] = useState<LocalRemovalUpdate | null>(null)
   const [scanId, setScanId] = useState<string | null>(null)
   const [duplicateResult, setDuplicateResult] = useState<DuplicateScanResult | null>(null)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
@@ -164,6 +171,7 @@ export default function DiskStorageAnalyzerView({
   const [duplicateRemovingPath, setDuplicateRemovingPath] = useState<string | null>(null)
   const [activeCategory, setActiveCategory] = useState<RegistryGroupKey | null>(null)
   const requestId = useRef(0)
+  const localUpdateSequence = useRef(0)
   const applicationLoadRequest = useRef(0)
   const lastStartedScan = useRef<string | null>(null)
   const showApplicationsLoading = useDelayedLoading(applicationsLoading)
@@ -176,12 +184,14 @@ export default function DiskStorageAnalyzerView({
   useEffect(() => {
     setActiveCategory(null)
     setScanId(null)
+    setLastLocalUpdate(null)
   }, [selectedPath])
 
   useEffect(() => {
     if (!cachedSnapshot || cachedSnapshot.result.rootPath !== selectedPath) return
     setResult(cachedSnapshot.result)
     setDataStale(cachedSnapshot.isStale === true)
+    setLastLocalUpdate(cachedSnapshot.lastLocalUpdate ?? null)
   }, [cachedSnapshot, selectedPath])
 
   useEffect(() => {
@@ -328,10 +338,11 @@ export default function DiskStorageAnalyzerView({
       setResult(scanResult)
       setScanId(scanSummary.scanId)
       setDataStale(false)
+      setLastLocalUpdate(null)
       onResult(scanResult, scanSummary.fileSummaries, scanSummary.modFolders, false, {
         scannedAt: scanSummary.scannedAt,
         folderState: scanSummary.folderState
-      })
+      }, null)
       return true
     } catch (cause) {
       if (activeRequest !== requestId.current) return false
@@ -355,14 +366,30 @@ export default function DiskStorageAnalyzerView({
     fallbackBytes: number | null
   ): void {
     let removedBytes = fallbackBytes
+    let updatedLocally = false
     if (result) {
       const update = removeDiskStoragePathLocally(result, itemPath, applications)
       if (update) {
+        updatedLocally = true
         removedBytes = update.removedNode.sizeBytes
-        setResult(update.result)
-        onResult(update.result, undefined, undefined, true)
+        const nextResult = update.result
+        const nextFileSummaries = summarizeDiskStorageFiles(nextResult.children)
+        const localUpdate: LocalRemovalUpdate = {
+          itemName: update.removedNode.name,
+          itemCount: 1,
+          sizeBytes: update.removedNode.sizeBytes,
+          action: status,
+          updatedAt: Date.now()
+        }
+        const scannedAt = cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt ?? Date.now()
+        const syncSequence = ++localUpdateSequence.current
+        const activeRootPath = nextResult.rootPath
+
+        setResult(nextResult)
+        setDataStale(false)
+        setLastLocalUpdate(localUpdate)
         setAncestors((current) => {
-          let children = update.result.children
+          let children = nextResult.children
           const next: DiskStorageNode[] = []
           for (const ancestor of current) {
             const replacement = children.find((node) => node.path === ancestor.path)
@@ -372,11 +399,48 @@ export default function DiskStorageAnalyzerView({
           }
           return next
         })
+
+        void (async () => {
+          const [probedState, driveSpace] = await Promise.all([
+            window.diskStorageAnalyzer?.probeFolderState?.(activeRootPath).catch(() => undefined),
+            window.diskStorageAnalyzer?.getDriveSpace?.(activeRootPath).catch(() => undefined)
+          ])
+          if (syncSequence !== localUpdateSequence.current) return
+          const syncedResult: DiskStorageResult = driveSpace
+            ? {
+                ...nextResult,
+                driveTotalBytes: driveSpace.driveTotalBytes,
+                driveFreeBytes: driveSpace.driveFreeBytes
+              }
+            : nextResult
+          const nextFolderState: DiskStorageFolderState | undefined = probedState
+            ? {
+                ...probedState,
+                totalBytes: syncedResult.totalBytes,
+                fileCount: syncedResult.fileCount,
+                folderCount: syncedResult.folderCount
+              }
+            : undefined
+          setResult(syncedResult)
+          onResult(
+            syncedResult,
+            nextFileSummaries,
+            undefined,
+            false,
+            { scannedAt, folderState: nextFolderState },
+            localUpdate
+          )
+          void onRefreshLocations?.()
+        })()
       } else {
         onResult(result, undefined, undefined, true)
+        void onRefreshLocations?.()
       }
     }
-    setDataStale(true)
+    if (!updatedLocally) {
+      setDataStale(true)
+      setLastLocalUpdate(null)
+    }
     const count = 1
     const size = removedBytes === null ? '' : formatBytes(removedBytes, settings.displaySizeUnit)
     if (status === 'quarantined') {
@@ -716,6 +780,42 @@ export default function DiskStorageAnalyzerView({
           role="alert"
         >
           <ReportableError message={error} />
+        </div>
+      )}
+      {!dataStale && lastLocalUpdate && result && (
+        <div
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/25 bg-accent/5 px-4 py-2.5 text-xs text-ink"
+          role="status"
+        >
+          <div className="min-w-0">
+            <p>
+              {lastLocalUpdate.itemCount === 1
+                ? t('Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})', {
+                    name: lastLocalUpdate.itemName,
+                    size: formatBytes(lastLocalUpdate.sizeBytes, settings.displaySizeUnit)
+                  })
+                : t('{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})', {
+                    count: lastLocalUpdate.itemCount.toLocaleString(getIntlLocale()),
+                    size: formatBytes(lastLocalUpdate.sizeBytes, settings.displaySizeUnit)
+                  })}
+            </p>
+            {(cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt) && (
+              <p className="mt-0.5 text-[11px] text-muted">
+                {t('Tam tarama: {time}', {
+                  time: new Date(
+                    cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt ?? Date.now()
+                  ).toLocaleString(getIntlLocale())
+                })}
+              </p>
+            )}
+          </div>
+          <button
+            className="shrink-0 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-muted transition hover:text-ink"
+            type="button"
+            onClick={() => setLastLocalUpdate(null)}
+          >
+            {t('Kapat')}
+          </button>
         </div>
       )}
       {dataStale && result && (

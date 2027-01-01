@@ -40,7 +40,11 @@ import type {
   RemoveCategoryItemAction
 } from '../shared/native-context-menu'
 import { classifyStorageInventory, filterLargeFiles } from '../shared/disk-storage-analyzer'
-import { listDiskStorageLocations, scanDiskStorage } from './disk-storage-analyzer'
+import {
+  listDiskStorageLocations,
+  readDriveSpace,
+  scanDiskStorage
+} from './disk-storage-analyzer'
 import { probeDiskStorageFolderState } from './folder-state'
 import { isTemporaryFilePath } from './quick-cleaner'
 import { findDuplicateFiles } from './duplicate-files'
@@ -434,25 +438,37 @@ async function cleanTemp(scanId: unknown, window: BrowserWindow): Promise<TempCl
     return { status: 'completed', deletedFiles: 0, deletedBytes: 0, skippedFiles }
   }
   if (!useQuarantine) {
+    const removedPaths: string[] = []
     for (const item of itemsToQuarantine) {
       try {
         await rm(item.path, { force: false })
         deletedFiles += 1
         deletedBytes += files.find((file) => file.absolutePath === item.path)?.size ?? 0
+        removedPaths.push(item.path)
+        invalidateKnownScanPath(item.path)
       } catch {
         skippedFiles += 1
       }
     }
-    return { status: 'completed', deletedFiles, deletedBytes, skippedFiles }
+    return { status: 'completed', deletedFiles, deletedBytes, skippedFiles, removedPaths }
   }
   try {
     const record = await quarantineItems(itemsToQuarantine)
+    const removedPaths = record.entries.map((entry) => entry.originalPath)
+    for (const removedPath of removedPaths) invalidateKnownScanPath(removedPath)
     deletedFiles = record.entries.length
     deletedBytes = record.entries.reduce((total, entry) => {
       const file = files.find((item) => item.absolutePath === entry.originalPath)
       return total + (file?.size ?? 0)
     }, 0)
-    return { status: 'completed', deletedFiles, deletedBytes, skippedFiles, undoId: record.id }
+    return {
+      status: 'completed',
+      deletedFiles,
+      deletedBytes,
+      skippedFiles,
+      undoId: record.id,
+      removedPaths
+    }
   } catch (error) {
     throw new Error(
       mt('Geçici dosyalar güvenli karantinaya alınamadı: {error}', {
@@ -659,13 +675,20 @@ function isContextItemProtected(resolvedPath: string): boolean {
 }
 
 function invalidateKnownScanPath(targetPath: string): void {
-  if (!latestDiskScanPaths) return
   const pathKey = normalizeWindowsPath(targetPath)
   const descendantPrefix = pathKey.endsWith('\\') ? pathKey : `${pathKey}\\`
-  for (const knownPath of latestDiskScanPaths.paths) {
-    if (knownPath === pathKey || knownPath.startsWith(descendantPrefix)) {
-      latestDiskScanPaths.paths.delete(knownPath)
+  if (latestDiskScanPaths) {
+    for (const knownPath of latestDiskScanPaths.paths) {
+      if (knownPath === pathKey || knownPath.startsWith(descendantPrefix)) {
+        latestDiskScanPaths.paths.delete(knownPath)
+      }
     }
+  }
+  if (latestDiskScanFiles) {
+    latestDiskScanFiles.files = latestDiskScanFiles.files.filter((file) => {
+      const fileKey = normalizeWindowsPath(file.path)
+      return fileKey !== pathKey && !fileKey.startsWith(descendantPrefix)
+    })
   }
 }
 
@@ -1221,6 +1244,16 @@ app.whenReady().then(async () => {
         throw new Error(mt('Klasör durumu için geçerli bir klasör yolu gerekli.'))
       }
       return probeDiskStorageFolderState(folderPath)
+    }
+  )
+  registerInvokeHandler(
+    'disk-storage-analyzer:get-drive-space',
+    async (event, folderPath: unknown) => {
+      requireTrustedInvoke(event)
+      if (typeof folderPath !== 'string' || folderPath.trim() === '') {
+        throw new Error(mt('Klasör durumu için geçerli bir klasör yolu gerekli.'))
+      }
+      return readDriveSpace(folderPath)
     }
   )
   registerInvokeHandler('disk-storage-analyzer:scan', async (event, folderPath: unknown) => {

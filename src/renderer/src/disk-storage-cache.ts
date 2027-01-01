@@ -2,6 +2,14 @@ import type { DiskStorageScanSummary, DiskStorageResult } from '../../shared/dis
 import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
 import { t } from './i18n'
 
+export interface LocalRemovalUpdate {
+  itemName: string
+  itemCount: number
+  sizeBytes: number
+  action: 'quarantined' | 'deleted'
+  updatedAt: number
+}
+
 export interface CachedDiskSnapshot {
   result: DiskStorageResult
   fileSummaries: DiskStorageScanSummary['fileSummaries']
@@ -10,6 +18,7 @@ export interface CachedDiskSnapshot {
   scannedAt?: number
   folderState?: DiskStorageFolderState
   isStale?: boolean
+  lastLocalUpdate?: LocalRemovalUpdate
 }
 
 const DATABASE_NAME = 'discans-cache'

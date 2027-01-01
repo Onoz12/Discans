@@ -142,7 +142,7 @@ async function main() {
     const dashboardCards = page.locator('.dashboard-category-card')
     await page.waitForFunction(
       () =>
-        document.querySelectorAll('.dashboard-category-card').length === 5 &&
+        document.querySelectorAll('.dashboard-category-card').length === 6 &&
         [...document.querySelectorAll('.dashboard-category-card')].some((card) =>
           card.textContent?.includes('Test Alpha')
         ),

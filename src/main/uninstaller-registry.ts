@@ -156,7 +156,20 @@ export async function hasRegistryInstallation(record: RegistryApplicationRecord)
   return false
 }
 
-export type InstalledSoftwareCategory = 'game' | 'desktop-application' | 'microsoft' | 'mod'
+export type InstalledSoftwareCategory =
+  | 'game'
+  | 'desktop-application'
+  | 'microsoft'
+  | 'mod'
+  | 'developer'
+
+const DEVELOPER_APP_PATTERN =
+  /\b(?:t3\s*code|t3code|dusk\s*bot|duskbot|grok\s*bot|grokbot|grok\s*build|grok-cli|claude\s*code|anthropic\s*claude|openai\s*codex|codex\s*cli|gemini\s*cli|antigravity|cursor|windsurf|codeium|opencode|goose\s*code|openclaw|clawdbot|aider|cline|roo\s*code|continue\.dev|kiro|trae|ollama|lm\s*studio|anythingllm|visual studio code|vs\s*code|android studio|intellij|pycharm|webstorm|phpstorm|goland|clion|rider|datagrip|jetbrains|sublime text|neovim|eclipse|netbeans|zed\s*editor|github desktop|gitkraken|node\.js|nodejs|nvm|fnm|volta|bun|deno|python|miniconda|anaconda|rustup|golang|openjdk|temurin|corretto|zulu\s*jdk|gradle|maven|android sdk|flutter|dart\s*sdk|docker desktop|podman|postman|insomnia|bruno|dbeaver|pgadmin|mongodb compass|cmake|llvm|msys2|unity hub|unreal engine|godot)\b/i
+
+const VISUAL_STUDIO_IDE_PATTERN =
+  /\bvisual studio\b(?!.*\b(?:redistributable|c\+\+|tools for office|shell isolated|remote tools)\b)/i
+
+const BLOCK_GOOSE_PATTERN = /\bblock\b.*\bgoose\b|\bgoose\b.*\bblock\b/i
 
 export function classifyInstalledSoftware(
   name: string,
@@ -170,6 +183,16 @@ export function classifyInstalledSoftware(
     )
   ) {
     return 'mod'
+  }
+  if (
+    DEVELOPER_APP_PATTERN.test(identity) ||
+    BLOCK_GOOSE_PATTERN.test(identity) ||
+    (VISUAL_STUDIO_IDE_PATTERN.test(name) && !/visual c\+\+/i.test(name)) ||
+    /[\\/](?:t3code|dusk\s*bot|duskbot|grokbot|cursor|windsurf|antigravity|android\s*studio|jetbrains|microsoft vs code|programs[\\/]git|nodejs|docker)[\\/]?/i.test(
+      installLocation
+    )
+  ) {
+    return 'developer'
   }
   if (/(?:microsoft|windows|xbox|visual c\+\+|\.net framework)/i.test(identity)) {
     return 'microsoft'

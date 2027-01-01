@@ -238,6 +238,7 @@ function createFileSummaries(): StorageCategoryFileSummaries {
     application: createSummary(),
     microsoft: createSummary(),
     'mod-tool': createSummary(),
+    developer: createSummary(),
     document: createSummary(),
     media: createSummary(),
     other: createSummary()
@@ -1409,9 +1410,10 @@ app.whenReady().then(async () => {
         }
       }
       result.categoryBytes = classification.categoryBytes
-      result.inventoryClassificationVersion = 2
+      result.inventoryClassificationVersion = 3
       result.largeFileThresholdMb = largeFileThresholdMb
       result.largeFiles = largeFiles
+      result.developerItems = classification.developerItems
       result.applicationSizes = classification.applicationSizes
       result.applicationAllocatedSizes = classification.applicationAllocatedSizes
       result.unknownFolders = classification.unknownFolders

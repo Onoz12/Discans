@@ -1,4 +1,9 @@
-export type InstalledSoftwareCategory = 'game' | 'desktop-application' | 'microsoft' | 'mod'
+export type InstalledSoftwareCategory =
+  | 'game'
+  | 'desktop-application'
+  | 'microsoft'
+  | 'mod'
+  | 'developer'
 export type InstalledItemKind = 'game' | 'application'
 export type InstalledApplicationSource =
   | 'registry'

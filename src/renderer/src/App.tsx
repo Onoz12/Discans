@@ -318,7 +318,7 @@ export default function App() {
         if (!active) return
         if (
           snapshot?.result.rootPath === selectedDisk &&
-          snapshot.result.inventoryClassificationVersion === 2
+          snapshot.result.inventoryClassificationVersion === 3
         ) {
           await applySnapshot(snapshot, false)
           return
@@ -333,7 +333,7 @@ export default function App() {
         const snapshot = JSON.parse(raw) as CachedDiskSnapshot
         if (
           snapshot.result.rootPath !== selectedDisk ||
-          snapshot.result.inventoryClassificationVersion !== 2 ||
+          snapshot.result.inventoryClassificationVersion !== 3 ||
           !active
         ) return
         await applySnapshot(snapshot, true)

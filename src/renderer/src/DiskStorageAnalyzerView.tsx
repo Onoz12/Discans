@@ -4,6 +4,8 @@ import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
   removeDiskStoragePathLocally,
   summarizeDiskStorageFiles,
+  type DeveloperItemKind,
+  type DeveloperItemSafety,
   type DiskStorageNode,
   type DiskStorageProgress,
   type DiskStorageResult,
@@ -64,6 +66,7 @@ function getErrorMessage(error: unknown): string {
 const registryGroups = [
   { key: 'game', label: 'Oyunlar', color: '#a3e635' },
   { key: 'mod-tool', label: 'Oyun modları ve araçları', color: '#c084fc' },
+  { key: 'developer', label: 'Kodlama ve geliştirici araçları', color: '#22d3ee' },
   { key: 'microsoft', label: 'Microsoft uygulamaları', color: '#38bdf8' },
   { key: 'application', label: 'Uygulamalar', color: '#34d399' },
   { key: 'media', label: 'Büyük dosyalar ve medya', color: '#fb923c' }
@@ -71,6 +74,65 @@ const registryGroups = [
 
 type RegistryGroupKey = (typeof registryGroups)[number]['key']
 type ApplicationsByCategory = Record<InstalledApplication['category'], InstalledApplication[]>
+
+interface DeveloperModalItem {
+  id: string
+  name: string
+  path: string | null
+  sizeBytes: number | null
+  kind: DeveloperItemKind
+  safety: DeveloperItemSafety
+  toolName: string
+  reason: string
+  application?: InstalledApplication
+}
+
+function normalizeDeveloperPath(filePath: string): string {
+  return filePath.replace(/\//g, '\\').replace(/[\\]+$/, '').toLocaleLowerCase('en-US')
+}
+
+function getDeveloperItemReasonLabel(reasonKey: string): string {
+  switch (reasonKey) {
+    case 'Kodlama ajanı verisi, oturum kayıtları veya önbellek.':
+      return t('Kodlama ajanı verisi, oturum kayıtları veya önbellek.')
+    case 'Yerel yapay zeka model ağırlıkları veya önbelleği.':
+      return t('Yerel yapay zeka model ağırlıkları veya önbelleği.')
+    case 'Android SDK veya emülatör imaj dosyaları.':
+      return t('Android SDK veya emülatör imaj dosyaları.')
+    case 'Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.':
+      return t('Yeniden oluşturulabilir Android, Gradle veya mobil derleme önbelleği.')
+    case 'Kod editörü veya IDE yapılandırma ve önbellek klasörü.':
+      return t('Kod editörü veya IDE yapılandırma ve önbellek klasörü.')
+    case 'Yeniden oluşturulabilir proje derleme veya paket önbelleği.':
+      return t('Yeniden oluşturulabilir proje derleme veya paket önbelleği.')
+    case 'Geliştirici araç zinciri, SDK veya konteyner disk alanı.':
+      return t('Geliştirici araç zinciri, SDK veya konteyner disk alanı.')
+    default:
+      return t('Geliştirici araç zinciri, SDK veya konteyner disk alanı.')
+  }
+}
+
+function getDeveloperSafetyLabel(safety: DeveloperItemSafety): string {
+  switch (safety) {
+    case 'safe-cache':
+      return t('Güvenli önbellek')
+    case 'review-data':
+      return t('Veriyi kontrol et')
+    case 'caution-runtime':
+      return t('Dikkat: araç zinciri')
+  }
+}
+
+function getDeveloperSafetyBadgeClass(safety: DeveloperItemSafety): string {
+  switch (safety) {
+    case 'safe-cache':
+      return 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+    case 'review-data':
+      return 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+    case 'caution-runtime':
+      return 'border-rose-400/30 bg-rose-400/10 text-rose-200'
+  }
+}
 
 interface CategoryDetailsItem {
   id: string
@@ -96,6 +158,8 @@ function getApplicationsForGroup(
       return applicationsByCategory.game
     case 'mod-tool':
       return applicationsByCategory.mod
+    case 'developer':
+      return applicationsByCategory.developer
     case 'microsoft':
       return applicationsByCategory.microsoft
     case 'application':
@@ -612,6 +676,7 @@ export default function DiskStorageAnalyzerView({
       application: 0,
       microsoft: 0,
       modTool: 0,
+      developer: 0,
       document: 0,
       media: 0,
       other: 0
@@ -630,6 +695,7 @@ export default function DiskStorageAnalyzerView({
           : node.category === 'game' ||
               node.category === 'application' ||
               node.category === 'microsoft' ||
+              node.category === 'developer' ||
               node.category === 'document' ||
               node.category === 'media'
             ? node.category
@@ -661,6 +727,12 @@ export default function DiskStorageAnalyzerView({
           categoryBytes.microsoft +
           categoryBytes.modTool,
         color: '#38bdf8'
+      },
+      {
+        key: 'developer',
+        label: t('Kodlama ve geliştirici araçları'),
+        bytes: categoryBytes.developer,
+        color: '#22d3ee'
       },
       {
         key: 'document',
@@ -702,6 +774,7 @@ export default function DiskStorageAnalyzerView({
     const groups: Record<InstalledApplication['category'], InstalledApplication[]> = {
       game: [],
       mod: [],
+      developer: [],
       microsoft: [],
       'desktop-application': []
     }
@@ -712,14 +785,6 @@ export default function DiskStorageAnalyzerView({
     }
     return groups
   }, [applications])
-  const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => ({
-    game: applicationsByCategory.game.length,
-    'mod-tool': applicationsByCategory.mod.length,
-    microsoft: applicationsByCategory.microsoft.length,
-    application: applicationsByCategory['desktop-application'].length,
-    media: result?.largeFiles?.length ?? 0
-  }), [applicationsByCategory, result])
-
   const getApplicationScanSize = useCallback(
     (application: InstalledApplication) =>
       settings.displaySizeBasis === 'allocated'
@@ -727,11 +792,58 @@ export default function DiskStorageAnalyzerView({
         : result?.applicationSizes?.[application.id] ?? null,
     [result, settings.displaySizeBasis]
   )
+  const developerModalItems = useMemo<DeveloperModalItem[]>(() => {
+    const seenPaths = new Set<string>()
+    const items: DeveloperModalItem[] = []
+    for (const application of applicationsByCategory.developer) {
+      if (application.installLocation) {
+        seenPaths.add(normalizeDeveloperPath(application.installLocation))
+      }
+      items.push({
+        id: `application:${application.id}`,
+        name: application.name,
+        path: application.installLocation || null,
+        sizeBytes: getApplicationScanSize(application),
+        kind: 'ide-editor',
+        safety: 'review-data',
+        toolName: application.name,
+        reason: t('Kurulu geliştirici yazılımı'),
+        application
+      })
+    }
+    for (const item of result?.developerItems ?? []) {
+      const normalized = normalizeDeveloperPath(item.path)
+      if (seenPaths.has(normalized)) continue
+      seenPaths.add(normalized)
+      items.push({
+        id: item.id,
+        name: item.name,
+        path: item.path,
+        sizeBytes:
+          settings.displaySizeBasis === 'allocated'
+            ? item.allocatedSizeBytes ?? item.sizeBytes
+            : item.sizeBytes,
+        kind: item.kind,
+        safety: item.safety,
+        toolName: item.toolName,
+        reason: getDeveloperItemReasonLabel(item.reasonKey)
+      })
+    }
+    return items
+  }, [applicationsByCategory.developer, getApplicationScanSize, result, settings.displaySizeBasis])
+  const categoryItemCounts = useMemo<Record<RegistryGroupKey, number>>(() => ({
+    game: applicationsByCategory.game.length,
+    'mod-tool': applicationsByCategory.mod.length,
+    developer: developerModalItems.length,
+    microsoft: applicationsByCategory.microsoft.length,
+    application: applicationsByCategory['desktop-application'].length,
+    media: result?.largeFiles?.length ?? 0
+  }), [applicationsByCategory, developerModalItems.length, result])
 
   const categoryDetails = useMemo<CategoryDetailsData>(() => {
     if (!activeCategory || !result) return { items: [], hasMoreStorageItems: false }
     const categoryApplications = getApplicationsForGroup(activeCategory, applicationsByCategory)
-    if (activeCategory !== 'media') {
+    if (activeCategory !== 'media' && activeCategory !== 'developer') {
       return {
         items: categoryApplications.map((application) => ({
           id: `application:${application.id}`,
@@ -866,18 +978,20 @@ export default function DiskStorageAnalyzerView({
           {showApplicationsLoading && (
             <LoadingStatus label={t('Yüklü uygulamalar okunuyor…')} />
           )}
-          <section className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <section className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {registryGroups.map((group) => {
               const apps =
                 group.key === 'game'
                   ? applicationsByCategory.game
                   : group.key === 'mod-tool'
                     ? applicationsByCategory.mod
-                    : group.key === 'microsoft'
-                      ? applicationsByCategory.microsoft
-                      : group.key === 'application'
-                        ? applicationsByCategory['desktop-application']
-                        : []
+                    : group.key === 'developer'
+                      ? applicationsByCategory.developer
+                      : group.key === 'microsoft'
+                        ? applicationsByCategory.microsoft
+                        : group.key === 'application'
+                          ? applicationsByCategory['desktop-application']
+                          : []
               const categoryTotals = categoryBytesForDisplay ?? result.categoryBytes
               const fileBytes =
                 group.key === 'media'
@@ -896,11 +1010,19 @@ export default function DiskStorageAnalyzerView({
                         return `${file.name} · ${formatBytes(size, settings.displaySizeUnit)}`
                       }
                     )
-                  : apps.slice(0, 4).map((app) =>
-                      app.source === 'registry'
-                        ? app.name
-                        : `${app.name} · ${getApplicationSourceLabel(app.source)}`
-                    ))
+                  : group.key === 'developer'
+                    ? developerModalItems
+                        .slice(0, 4)
+                        .map((item) =>
+                          item.sizeBytes !== null
+                            ? `${item.name} · ${formatBytes(item.sizeBytes, settings.displaySizeUnit)}`
+                            : item.name
+                        )
+                    : apps.slice(0, 4).map((app) =>
+                        app.source === 'registry'
+                          ? app.name
+                          : `${app.name} · ${getApplicationSourceLabel(app.source)}`
+                      ))
               ].slice(0, 4)
               return (
                 <article
@@ -1216,7 +1338,37 @@ export default function DiskStorageAnalyzerView({
           onClose={() => setDuplicatesOpen(false)}
         />
       )}
-      {activeCategory && activeCategory !== 'media' && (
+      {activeCategory === 'developer' && (
+        <DeveloperToolsModal
+          items={developerModalItems}
+          scanId={scanId}
+          sizeUnit={settings.displaySizeUnit}
+          sortOrder={settings.listSortOrder}
+          onSortOrderChange={(listSortOrder) =>
+            onSettingsChange({ ...settings, listSortOrder })
+          }
+          onClose={closeCategoryModal}
+          onContextMenu={(item) => {
+            if (item.application) {
+              void handleNativeContextMenu(
+                { kind: 'application', appId: item.application.id },
+                item.path ?? item.application.installLocation,
+                item.sizeBytes
+              )
+            } else if (item.path && scanId) {
+              void handleNativeContextMenu(
+                { kind: 'scan-item', path: item.path, scanId },
+                item.path,
+                item.sizeBytes
+              )
+            }
+          }}
+          onItemRemoved={(item, status) =>
+            item.path && applyLocalRemoval(item.path, status, item.sizeBytes)
+          }
+        />
+      )}
+      {activeCategory && activeCategory !== 'media' && activeCategory !== 'developer' && (
         <CategoryDetailsModal
           group={registryGroups.find((group) => group.key === activeCategory) ?? registryGroups[0]}
           items={categoryDetails.items}
@@ -1574,6 +1726,290 @@ const CATEGORY_DETAIL_VIEWPORT_HEIGHT = 500
 const CATEGORY_DETAIL_OVERSCAN = 3
 const CATEGORY_ICON_BATCH_SIZE = 4
 const CATEGORY_ICON_IDLE_DELAY_MS = 100
+
+type DeveloperFilterKey =
+  | 'all'
+  | 'coding-agent'
+  | 'android-mobile'
+  | 'build-cache'
+  | 'ide-editor'
+  | 'models-sdks'
+
+function DeveloperToolsModal({
+  items,
+  scanId,
+  sizeUnit,
+  sortOrder,
+  onSortOrderChange,
+  onClose,
+  onContextMenu,
+  onItemRemoved
+}: {
+  items: DeveloperModalItem[]
+  scanId: string | null
+  sizeUnit: AppSettings['displaySizeUnit']
+  sortOrder: ListSortOrder
+  onSortOrderChange: (value: ListSortOrder) => void
+  onClose: () => void
+  onContextMenu: (item: DeveloperModalItem) => void
+  onItemRemoved: (
+    item: DeveloperModalItem,
+    status: 'quarantined' | 'deleted'
+  ) => void
+}) {
+  const [filter, setFilter] = useState<DeveloperFilterKey>('all')
+  const [search, setSearch] = useState('')
+  const [openingItemId, setOpeningItemId] = useState<string | null>(null)
+  const [removingItemId, setRemovingItemId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
+  const matchesFilter = useCallback(
+    (item: DeveloperModalItem, key: DeveloperFilterKey) => {
+      if (key === 'all') return true
+      if (key === 'models-sdks') {
+        return item.kind === 'ai-model-cache' || item.kind === 'sdk-toolchain'
+      }
+      return item.kind === key
+    },
+    []
+  )
+
+  const filterOptions = useMemo<Array<{ key: DeveloperFilterKey; label: string }>>(
+    () => [
+      { key: 'all', label: t('Tümü') },
+      { key: 'coding-agent', label: t('Kodlama ajanları') },
+      { key: 'android-mobile', label: t('Android ve mobil') },
+      { key: 'build-cache', label: t('Derleme önbellekleri') },
+      { key: 'ide-editor', label: t('IDE ve uygulamalar') },
+      { key: 'models-sdks', label: t('Yapay zeka modelleri ve SDK') }
+    ],
+    []
+  )
+
+  const visibleItems = useMemo(() => {
+    const locale = getIntlLocale()
+    const query = search.trim().toLocaleLowerCase(locale)
+    return sortListItems(
+      items.filter(
+        (item) =>
+          matchesFilter(item, filter) &&
+          (!query ||
+            item.name.toLocaleLowerCase(locale).includes(query) ||
+            item.toolName.toLocaleLowerCase(locale).includes(query) ||
+            (item.path ?? '').toLocaleLowerCase(locale).includes(query))
+      ),
+      sortOrder
+    )
+  }, [filter, items, matchesFilter, search, sortOrder])
+
+  async function handleOpenItem(item: DeveloperModalItem) {
+    if (!item.path) return
+    setOpeningItemId(item.id)
+    setError('')
+    try {
+      if (item.application) {
+        if (!window.uninstaller?.openInstallLocation) {
+          throw new Error(t('Uygulama konumunu açma özelliği kullanılamıyor.'))
+        }
+        await window.uninstaller.openInstallLocation(item.application.id)
+      } else {
+        const api = window.diskStorageAnalyzer
+        if (!api?.openInExplorer) {
+          throw new Error(t('Dosya Gezgini bağlantısı kullanılamıyor.'))
+        }
+        if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+        await api.openInExplorer({ kind: 'scan-item', path: item.path, scanId })
+      }
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    } finally {
+      setOpeningItemId(null)
+    }
+  }
+
+  async function handleRemoveItem(item: DeveloperModalItem) {
+    if (!item.path) return
+    const activityId = createActivityId('developer-item-remove')
+    startActivity(activityId, t('Öğe kaldırılıyor…'))
+    setRemovingItemId(item.id)
+    setError('')
+    try {
+      const target = item.application
+        ? { kind: 'application' as const, appId: item.application.id }
+        : scanId
+          ? { kind: 'scan-item' as const, path: item.path, scanId }
+          : null
+      if (!target) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      const result = await window.diskStorageAnalyzer?.removeCategoryItem(
+        target,
+        'choose',
+        getNativeContextMenuLabels()
+      )
+      if (!result) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
+      if (result.status === 'cancelled') return
+      if (result.status === 'quarantined') announceQuarantineChanged()
+      onItemRemoved(item, result.status)
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+      announceToast(t('Hata: {error}', { error: getErrorMessage(cause) }), 'error')
+    } finally {
+      endActivity(activityId)
+      setRemovingItemId(null)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Kodlama ve geliştirici araçları')}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="category-details-modal flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10">
+        <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold">{t('Kodlama ve geliştirici araçları')}</h2>
+            <p className="mt-1 text-xs text-muted">
+              {t('{count} öğe · boyuta göre sıralandı', {
+                count: visibleItems.length.toLocaleString(getIntlLocale())
+              })}
+            </p>
+          </div>
+          <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+        <div className="flex flex-wrap gap-2 border-b border-white/10 px-5 py-3">
+          {filterOptions.map((option) => {
+            const count = items.filter((item) => matchesFilter(item, option.key)).length
+            return (
+              <button
+                key={option.key}
+                type="button"
+                className={`rounded-full border px-3 py-1 text-xs ${
+                  filter === option.key
+                    ? 'border-cyan-400/50 bg-cyan-400/15 text-cyan-100'
+                    : 'border-white/10 bg-canvas text-muted hover:border-white/25 hover:text-ink'
+                }`}
+                onClick={() => setFilter(option.key)}
+              >
+                {option.label} ({count})
+              </button>
+            )
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
+          <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
+          {items.length > 1 && (
+            <input
+              className="min-h-9 min-w-48 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
+              type="search"
+              placeholder={t('Öğe ara')}
+              aria-label={t('Listede ara')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          )}
+        </div>
+        {error && (
+          <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
+            <ReportableError message={error} />
+          </p>
+        )}
+        {visibleItems.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-muted">
+            {t('Bu filtrede gösterilecek geliştirici öğesi yok.')}
+          </p>
+        ) : (
+          <div className="category-details-list max-h-[65vh] flex-1 overflow-y-auto p-3" role="list">
+            <div className="space-y-2">
+              {visibleItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="category-detail-row flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5"
+                  role="listitem"
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onContextMenu(item)
+                  }}
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-canvas text-[11px] font-bold text-cyan-300">
+                    DEV
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-medium">{item.name}</p>
+                      <span className="rounded-md border border-white/10 bg-canvas px-1.5 py-0.5 text-[10px] text-muted">
+                        {item.toolName}
+                      </span>
+                      <span
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${getDeveloperSafetyBadgeClass(item.safety)}`}
+                      >
+                        {getDeveloperSafetyLabel(item.safety)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-muted">
+                      {item.sizeBytes === null
+                        ? t('Boyut bilinmiyor')
+                        : formatBytes(item.sizeBytes, sizeUnit)}{' '}
+                      · {item.reason}
+                    </p>
+                    {item.path && (
+                      <p className="mt-0.5 truncate text-[10px] text-muted" title={item.path}>
+                        {item.path}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      className="button-secondary shrink-0 px-3 text-xs"
+                      disabled={
+                        !item.path ||
+                        openingItemId === item.id ||
+                        (item.application
+                          ? item.application.installationState === 'orphaned' ||
+                            !window.uninstaller?.openInstallLocation
+                          : !window.diskStorageAnalyzer?.openInExplorer)
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void handleOpenItem(item)
+                      }}
+                    >
+                      {openingItemId === item.id ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+                    </button>
+                    <button
+                      className="button-danger shrink-0 px-3 text-xs"
+                      disabled={!item.path || removingItemId === item.id}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        void handleRemoveItem(item)
+                      }}
+                    >
+                      {removingItemId === item.id ? t('İşleniyor…') : t('Sil / Kaldır')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
 
 const CategoryDetailsModal = memo(function CategoryDetailsModal({
   group,
@@ -2047,6 +2483,7 @@ function getCategoryColor(category: DiskStorageNode['category']): string {
     application: '#34d399',
     microsoft: '#38bdf8',
     'mod-tool': '#c084fc',
+    developer: '#22d3ee',
     document: '#c084fc',
     media: '#fb923c',
     other: '#64748b'
@@ -2060,6 +2497,7 @@ function getCategoryLabelForNode(category: DiskStorageNode['category']): string 
     application: t('Uygulama'),
     microsoft: 'Microsoft',
     'mod-tool': t('Mod / Araç'),
+    developer: t('Kodlama / Geliştirici'),
     document: t('Belge'),
     media: t('Büyük dosya / Medya'),
     other: t('Diğer')
@@ -2704,6 +3142,7 @@ function CategoryBadge({ category }: { category: DiskStorageNode['category'] }) 
     application: t('Uygulama'),
     microsoft: 'Microsoft',
     'mod-tool': t('Mod / Araç'),
+    developer: t('Kodlama / Geliştirici'),
     document: t('Belge'),
     media: t('Medya'),
     other: t('Diğer')

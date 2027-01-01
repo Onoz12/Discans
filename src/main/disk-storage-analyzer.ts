@@ -81,6 +81,7 @@ function emptyCategoryTotals(): DiskStorageResult['categoryBytes'] {
     application: 0,
     microsoft: 0,
     modTool: 0,
+    developer: 0,
     document: 0,
     media: 0,
     other: 0

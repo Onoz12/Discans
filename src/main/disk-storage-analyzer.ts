@@ -155,6 +155,18 @@ export function isExcludedSystemDirectory(parentPath: string, directoryName: str
   )
 }
 
+export async function readDriveSpace(
+  targetPath: string
+): Promise<{ driveTotalBytes: number | null; driveFreeBytes: number | null }> {
+  const fileSystem = await statfs(targetPath)
+  const total = Number(fileSystem.blocks) * Number(fileSystem.bsize)
+  const free = Number(fileSystem.bavail) * Number(fileSystem.bsize)
+  return {
+    driveTotalBytes: Number.isFinite(total) ? total : null,
+    driveFreeBytes: Number.isFinite(free) ? free : null
+  }
+}
+
 export async function listDiskStorageLocations(): Promise<DiskStorageLocation[]> {
   if (process.platform !== 'win32') {
     const root = path.parse(process.cwd()).root || '/'
@@ -526,11 +538,9 @@ export async function scanDiskStorage(
   let driveTotalBytes: number | null = null
   let driveFreeBytes: number | null = null
   try {
-    const fileSystem = await statfs(rootPath)
-    const total = Number(fileSystem.blocks) * Number(fileSystem.bsize)
-    const free = Number(fileSystem.bavail) * Number(fileSystem.bsize)
-    driveTotalBytes = Number.isFinite(total) ? total : null
-    driveFreeBytes = Number.isFinite(free) ? free : null
+    const driveSpace = await readDriveSpace(rootPath)
+    driveTotalBytes = driveSpace.driveTotalBytes
+    driveFreeBytes = driveSpace.driveFreeBytes
   } catch {
     if (path.parse(rootPath).root === rootPath) {
       throw new Error(mt('Seçilen sürücünün kapasite bilgisi alınamadı.'))

@@ -8,6 +8,7 @@ import {
   isExcludedSystemDirectory,
   isSkippableTraversalError,
   listDiskStorageLocations,
+  readDriveSpace,
   scanDiskStorage
 } from './disk-storage-analyzer.ts'
 import {
@@ -15,6 +16,8 @@ import {
   classifyStorageInventory,
   filterLargeFiles,
   removeDiskStoragePathLocally,
+  removeDiskStoragePathsLocally,
+  summarizeDiskStorageFiles,
   type DiskStorageResult,
   type DiskStorageNode
 } from '../shared/disk-storage-analyzer.ts'
@@ -445,6 +448,57 @@ test('local removal updates tree sizes, counts, and category totals without resc
   assert.equal(update.result.applicationSizes?.brawlhalla, undefined)
   assert.equal(update.removedNode.path, game.installLocation)
   assert.equal(removeDiskStoragePathLocally(update.result, game.installLocation, [game]), null)
+})
+
+test('batch local removal deduplicates nested paths and updates file summaries', () => {
+  const nestedFile = makeFile('nested.tmp', 'C:\\Cache\\Sub\\nested.tmp', 40)
+  const subFolder = { ...makeDirectory('Sub', 'C:\\Cache\\Sub', [nestedFile]), folderCount: 0 }
+  const siblingFile = makeFile('keep.pdf', 'C:\\Cache\\keep.pdf', 60)
+  const cacheFolder = { ...makeDirectory('Cache', 'C:\\Cache', [subFolder, siblingFile]), folderCount: 1 }
+  const children = [cacheFolder]
+  const classification = classifyStorageInventory(children, [])
+  const result: DiskStorageResult = {
+    rootPath: 'C:\\',
+    totalBytes: 100,
+    allocatedTotalBytes: 100,
+    fileCount: 2,
+    folderCount: 2,
+    skippedCount: 0,
+    skippedItems: [],
+    truncated: false,
+    categoryBytes: classification.categoryBytes,
+    driveTotalBytes: null,
+    driveFreeBytes: null,
+    children
+  }
+
+  const update = removeDiskStoragePathsLocally(
+    result,
+    ['C:\\Cache\\Sub', 'C:\\Cache\\Sub\\nested.tmp', 'C:\\Missing\\item.tmp'],
+    []
+  )
+  assert.equal(update.removedNodes.length, 1)
+  assert.equal(update.missedPaths.length, 1)
+  assert.equal(update.result.totalBytes, 60)
+  assert.equal(update.result.fileCount, 1)
+  assert.equal(update.result.folderCount, 1)
+
+  const summaries = summarizeDiskStorageFiles(update.result.children)
+  assert.equal(summaries.document.count, 1)
+  assert.equal(summaries.document.topFiles[0]?.name, 'keep.pdf')
+  assert.equal(summaries.other.count, 0)
+})
+
+test('readDriveSpace returns finite OS drive capacity metrics', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'discans-drive-space-'))
+  try {
+    const space = await readDriveSpace(root)
+    assert.ok(space.driveTotalBytes !== null && space.driveTotalBytes > 0)
+    assert.ok(space.driveFreeBytes !== null && space.driveFreeBytes >= 0)
+    assert.ok(space.driveFreeBytes <= space.driveTotalBytes)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('large-file filter applies the threshold, allowed extensions, and protected-path exclusions', () => {

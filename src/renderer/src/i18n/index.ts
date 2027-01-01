@@ -3198,6 +3198,46 @@ Object.assign(ru, {
   'Tarama önbelleği temizleme işlemi iptal edildi.': 'Очистка кэша сканирования была прервана.'
 })
 
+Object.assign(en, {
+  'Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})':
+    'Sizes updated automatically after removing {name} (-{size})',
+  '{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})':
+    'Sizes updated automatically after cleaning {count} temporary file(s) (-{size})',
+  'Tam tarama: {time}': 'Last full scan: {time}'
+})
+
+Object.assign(de, {
+  'Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})':
+    'Größen wurden nach dem Entfernen von {name} automatisch aktualisiert (-{size})',
+  '{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})':
+    'Größen wurden nach dem Bereinigen von {count} temporären Datei(en) automatisch aktualisiert (-{size})',
+  'Tam tarama: {time}': 'Letzter vollständiger Scan: {time}'
+})
+
+Object.assign(es, {
+  'Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})':
+    'Los tamaños se actualizaron automáticamente tras eliminar {name} (-{size})',
+  '{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})':
+    'Los tamaños se actualizaron automáticamente tras limpiar {count} archivo(s) temporal(es) (-{size})',
+  'Tam tarama: {time}': 'Último análisis completo: {time}'
+})
+
+Object.assign(fr, {
+  'Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})':
+    'Les tailles ont été mises à jour automatiquement après la suppression de {name} (-{size})',
+  '{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})':
+    'Les tailles ont été mises à jour automatiquement après le nettoyage de {count} fichier(s) temporaire(s) (-{size})',
+  'Tam tarama: {time}': 'Dernière analyse complète : {time}'
+})
+
+Object.assign(ru, {
+  'Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})':
+    'Размеры автоматически обновлены после удаления {name} (-{size})',
+  '{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})':
+    'Размеры автоматически обновлены после очистки временных файлов ({count}) (-{size})',
+  'Tam tarama: {time}': 'Последнее полное сканирование: {time}'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {

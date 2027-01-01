@@ -543,4 +543,7 @@ export const tr: Record<string, string> = {
   "Tarama önbelleği temizleme işlemi başlatılamadı.": "Tarama önbelleği temizleme işlemi başlatılamadı.",
   "Tarama önbelleği temizlenemedi.": "Tarama önbelleği temizlenemedi.",
   "Tarama önbelleği temizleme işlemi iptal edildi.": "Tarama önbelleği temizleme işlemi iptal edildi.",
+  "Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})": "Öğe kaldırıldıktan sonra boyutlar otomatik güncellendi: {name} (-{size})",
+  "{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})": "{count} geçici dosya temizlendikten sonra boyutlar otomatik güncellendi (-{size})",
+  "Tam tarama: {time}": "Tam tarama: {time}",
 }

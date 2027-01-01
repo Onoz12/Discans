@@ -49,3 +49,33 @@ test('folder state detects a different root path and missing folders', async () 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('re-probing folder state after an in-app deletion stabilizes the fingerprint until an external change happens', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'discans-folder-state-delete-'))
+  try {
+    await writeFile(path.join(root, 'keep.txt'), 'keep')
+    await writeFile(path.join(root, 'remove.txt'), 'remove')
+    const initial = await probeDiskStorageFolderState(root, {
+      totalBytes: 10,
+      fileCount: 2,
+      folderCount: 0
+    })
+
+    await unlink(path.join(root, 'remove.txt'))
+    const afterDelete = await probeDiskStorageFolderState(root, {
+      totalBytes: 4,
+      fileCount: 1,
+      folderCount: 0
+    })
+    assert.equal(hasDiskStorageFolderStateChanged(initial, afterDelete), true)
+
+    const onNextFocus = await probeDiskStorageFolderState(root)
+    assert.equal(hasDiskStorageFolderStateChanged(afterDelete, onNextFocus), false)
+
+    await writeFile(path.join(root, 'external.txt'), 'ext')
+    const afterExternalWrite = await probeDiskStorageFolderState(root)
+    assert.equal(hasDiskStorageFolderStateChanged(afterDelete, afterExternalWrite), true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

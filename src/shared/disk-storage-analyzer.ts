@@ -1092,6 +1092,48 @@ export interface DuplicateScanResult {
   skippedCount: number
 }
 
+export function selectDuplicateRemovals(
+  groups: readonly DuplicateFileGroup[],
+  modifiedByPath: ReadonlyMap<string, number>,
+  strategy: 'keep-newest' | 'keep-oldest'
+): string[] {
+  const toRemove: string[] = []
+  for (const group of groups) {
+    if (group.files.length < 2) continue
+    let keepIndex = 0
+    for (let index = 1; index < group.files.length; index += 1) {
+      const candidatePath = group.files[index]
+      const keepPath = group.files[keepIndex]
+      const candidateTime = modifiedByPath.get(comparablePath(candidatePath)) ?? 0
+      const keepTime = modifiedByPath.get(comparablePath(keepPath)) ?? 0
+      if (strategy === 'keep-newest') {
+        if (
+          candidateTime > keepTime ||
+          (candidateTime === keepTime &&
+            candidatePath.localeCompare(keepPath) < 0)
+        ) {
+          keepIndex = index
+        }
+      } else {
+        const candidateHasTime = candidateTime > 0
+        const keepHasTime = keepTime > 0
+        if (
+          (candidateHasTime && !keepHasTime) ||
+          (candidateHasTime && keepHasTime && candidateTime < keepTime) ||
+          (candidateTime === keepTime &&
+            candidatePath.localeCompare(keepPath) < 0)
+        ) {
+          keepIndex = index
+        }
+      }
+    }
+    for (let index = 0; index < group.files.length; index += 1) {
+      if (index !== keepIndex) toRemove.push(group.files[index])
+    }
+  }
+  return toRemove
+}
+
 export interface DiskStorageAnalyzerApi {
   listLocations(): Promise<DiskStorageLocation[]>
   chooseFolder(): Promise<string | null>
@@ -1099,6 +1141,16 @@ export interface DiskStorageAnalyzerApi {
   quarantineLargeFile(target: Extract<DiskStorageItemReference, { kind: 'scan-item' }>): Promise<{
     status: 'cancelled' | 'quarantined'
     recordId?: string
+  }>
+  quarantineBatch?: (
+    scanId: string,
+    paths: string[],
+    labels?: NativeContextMenuLabels
+  ) => Promise<{
+    status: 'cancelled' | 'quarantined'
+    recordId?: string
+    removedPaths: string[]
+    skippedCount: number
   }>
   removeCategoryItem(
     target: DiskStorageItemReference,

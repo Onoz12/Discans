@@ -3517,6 +3517,101 @@ Object.assign(ru, {
   'Expo Cache': 'Кэш Expo'
 })
 
+Object.assign(en, {
+  'Güvenli Önbellekler': 'Safe Caches',
+  'GPU ve gölgelendirici önbellekleri': 'GPU & shader caches',
+  'Oyun başlatıcı önbellekleri': 'Game launcher caches',
+  'Uygulama ve Windows önbellekleri': 'Apps & Windows caches',
+  'Güvenli önbellek tarayıcısı kullanılamıyor.': 'Safe cache cleaner is unavailable.',
+  'Oyunlar, GPU sürücüleri ve uygulamalar tarafından gerektiğinde yeniden oluşturulan önbellekler. Öğeler önce karantinaya alınır.':
+    'Rebuildable caches automatically recreated by games, GPU drivers, and apps. Items are quarantined first.',
+  'Tümünü seç': 'Select all',
+  'Güvenli önbellekleri seç': 'Select safe caches',
+  'Seçimi temizle': 'Clear selection',
+  'Seçilenleri karantinaya al ({count} · {size})': 'Quarantine selected ({count} · {size})',
+  'Güvenli önbellekler taranıyor…': 'Scanning safe caches…',
+  'Temizlenecek güvenli önbellek bulunamadı.': 'No safe caches were found to clean.',
+  'En yeniyi tut': 'Keep newest',
+  'En eskiyi tut': 'Keep oldest',
+  'Toplu karantina özelliği kullanılamıyor.': 'Batch quarantine is unavailable.'
+})
+
+Object.assign(de, {
+  'Güvenli Önbellekler': 'Sichere Caches',
+  'GPU ve gölgelendirici önbellekleri': 'GPU- & Shader-Caches',
+  'Oyun başlatıcı önbellekleri': 'Spiele-Launcher-Caches',
+  'Uygulama ve Windows önbellekleri': 'App- & Windows-Caches',
+  'Güvenli önbellek tarayıcısı kullanılamıyor.': 'Der sichere Cache-Bereiniger ist nicht verfügbar.',
+  'Oyunlar, GPU sürücüleri ve uygulamalar tarafından gerektiğinde yeniden oluşturulan önbellekler. Öğeler önce karantinaya alınır.':
+    'Wiederherstellbare Caches von Spielen, GPU-Treibern und Apps. Elemente werden zuerst in Quarantäne verschoben.',
+  'Tümünü seç': 'Alle auswählen',
+  'Güvenli önbellekleri seç': 'Sichere Caches auswählen',
+  'Seçimi temizle': 'Auswahl leeren',
+  'Seçilenleri karantinaya al ({count} · {size})': 'Auswahl in Quarantäne ({count} · {size})',
+  'Güvenli önbellekler taranıyor…': 'Sichere Caches werden gescannt…',
+  'Temizlenecek güvenli önbellek bulunamadı.': 'Keine sicheren Caches zum Bereinigen gefunden.',
+  'En yeniyi tut': 'Neueste behalten',
+  'En eskiyi tut': 'Älteste behalten',
+  'Toplu karantina özelliği kullanılamıyor.': 'Sammelquarantäne ist nicht verfügbar.'
+})
+
+Object.assign(es, {
+  'Güvenli Önbellekler': 'Cachés seguras',
+  'GPU ve gölgelendirici önbellekleri': 'Cachés de GPU y sombreadores',
+  'Oyun başlatıcı önbellekleri': 'Cachés de lanzadores de juegos',
+  'Uygulama ve Windows önbellekleri': 'Cachés de aplicaciones y Windows',
+  'Güvenli önbellek tarayıcısı kullanılamıyor.': 'El limpiador de cachés seguras no está disponible.',
+  'Oyunlar, GPU sürücüleri ve uygulamalar tarafından gerektiğinde yeniden oluşturulan önbellekler. Öğeler önce karantinaya alınır.':
+    'Cachés regenerables creadas de nuevo por juegos, controladores de GPU y apps. Los elementos se ponen primero en cuarentena.',
+  'Tümünü seç': 'Seleccionar todo',
+  'Güvenli önbellekleri seç': 'Seleccionar cachés seguras',
+  'Seçimi temizle': 'Limpiar selección',
+  'Seçilenleri karantinaya al ({count} · {size})': 'Poner en cuarentena ({count} · {size})',
+  'Güvenli önbellekler taranıyor…': 'Escaneando cachés seguras…',
+  'Temizlenecek güvenli önbellek bulunamadı.': 'No se encontraron cachés seguras para limpiar.',
+  'En yeniyi tut': 'Conservar más reciente',
+  'En eskiyi tut': 'Conservar más antigua',
+  'Toplu karantina özelliği kullanılamıyor.': 'La cuarentena por lotes no está disponible.'
+})
+
+Object.assign(fr, {
+  'Güvenli Önbellekler': 'Caches sûrs',
+  'GPU ve gölgelendirici önbellekleri': 'Caches GPU et shaders',
+  'Oyun başlatıcı önbellekleri': 'Caches des lanceurs de jeux',
+  'Uygulama ve Windows önbellekleri': 'Caches d’applications et Windows',
+  'Güvenli önbellek tarayıcısı kullanılamıyor.': 'Le nettoyeur de caches sûrs est indisponible.',
+  'Oyunlar, GPU sürücüleri ve uygulamalar tarafından gerektiğinde yeniden oluşturulan önbellekler. Öğeler önce karantinaya alınır.':
+    'Caches recréés automatiquement par les jeux, pilotes GPU et applications. Les éléments sont mis en quarantaine.',
+  'Tümünü seç': 'Tout sélectionner',
+  'Güvenli önbellekleri seç': 'Sélectionner les caches sûrs',
+  'Seçimi temizle': 'Effacer la sélection',
+  'Seçilenleri karantinaya al ({count} · {size})': 'Mettre en quarantaine ({count} · {size})',
+  'Güvenli önbellekler taranıyor…': 'Analyse des caches sûrs…',
+  'Temizlenecek güvenli önbellek bulunamadı.': 'Aucun cache sûr à nettoyer.',
+  'En yeniyi tut': 'Garder le plus récent',
+  'En eskiyi tut': 'Garder le plus ancien',
+  'Toplu karantina özelliği kullanılamıyor.': 'La quarantaine groupée est indisponible.'
+})
+
+Object.assign(ru, {
+  'Güvenli Önbellekler': 'Безопасные кэши',
+  'GPU ve gölgelendirici önbellekleri': 'Кэши GPU и шейдеров',
+  'Oyun başlatıcı önbellekleri': 'Кэши игровых лаунчеров',
+  'Uygulama ve Windows önbellekleri': 'Кэши приложений и Windows',
+  'Güvenli önbellek tarayıcısı kullanılamıyor.': 'Очистка безопасных кэшей недоступна.',
+  'Oyunlar, GPU sürücüleri ve uygulamalar tarafından gerektiğinde yeniden oluşturulan önbellekler. Öğeler önce karantinaya alınır.':
+    'Восстанавливаемые кэши, которые автоматически пересоздаются играми, драйверами GPU и приложениями. Элементы сначала помещаются в карантин.',
+  'Tümünü seç': 'Выбрать всё',
+  'Güvenli önbellekleri seç': 'Выбрать безопасные кэши',
+  'Seçimi temizle': 'Снять выбор',
+  'Seçilenleri karantinaya al ({count} · {size})': 'В карантин ({count} · {size})',
+  'Güvenli önbellekler taranıyor…': 'Сканирование безопасных кэшей…',
+  'Temizlenecek güvenli önbellek bulunamadı.': 'Безопасных кэшей для очистки не найдено.',
+  'En yeniyi tut': 'Оставить новейший',
+  'En eskiyi tut': 'Оставить старейший',
+  'Toplu karantina özelliği kullanılamıyor.': 'Пакетный карантин недоступен.'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {

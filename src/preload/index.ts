@@ -17,7 +17,10 @@ const quickCleanerApi: QuickCleanerApi = {
   cleanTemp: (scanId) => ipcRenderer.invoke('quick-cleaner:clean-temp', scanId),
   discardTempScan: () => ipcRenderer.invoke('quick-cleaner:discard-temp-scan'),
   undoTempCleanup: (undoId) => ipcRenderer.invoke('quick-cleaner:undo-temp-cleanup', undoId),
-  emptyRecycleBin: () => ipcRenderer.invoke('quick-cleaner:empty-recycle-bin')
+  emptyRecycleBin: () => ipcRenderer.invoke('quick-cleaner:empty-recycle-bin'),
+  scanSafeCaches: () => ipcRenderer.invoke('quick-cleaner:scan-safe-caches'),
+  cleanSafeCaches: (selectedIds) =>
+    ipcRenderer.invoke('quick-cleaner:clean-safe-caches', selectedIds)
 }
 
 contextBridge.exposeInMainWorld('quickCleaner', quickCleanerApi)
@@ -32,6 +35,8 @@ const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
     ipcRenderer.invoke('disk-storage-analyzer:open-in-explorer', target),
   quarantineLargeFile: (target) =>
     ipcRenderer.invoke('disk-storage-analyzer:quarantine-large-file', target),
+  quarantineBatch: (scanId, paths, labels) =>
+    ipcRenderer.invoke('disk-storage-analyzer:quarantine-batch', scanId, paths, labels),
   removeCategoryItem: (target, action, labels) =>
     ipcRenderer.invoke('disk-storage-analyzer:remove-category-item', target, action, labels),
   scan: (folderPath) => ipcRenderer.invoke('disk-storage-analyzer:scan', folderPath),

@@ -350,7 +350,15 @@ const tr: Record<string, string> = {
   "Öğe türü değişti.": "Öğe türü değişti.",
   "Öğe türü değişti: {path}": "Öğe türü değişti: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "İstek güvenilir uygulama penceresinden gelmedi."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "İstek güvenilir uygulama penceresinden gelmedi.",
+  "Güvenli önbellekler karantinaya alınamadı: {error}": "Güvenli önbellekler karantinaya alınamadı: {error}",
+  "Güvenli önbellekleri karantinaya al": "Güvenli önbellekleri karantinaya al",
+  "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.": "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.",
+  "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.": "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.",
+  "Toplu karantina seçimi geçersiz.": "Toplu karantina seçimi geçersiz.",
+  "Seçilen öğeleri karantinaya al": "Seçilen öğeleri karantinaya al",
+  "{count} öğe geri alınabilir şekilde karantinaya taşınacak.": "{count} öğe geri alınabilir şekilde karantinaya taşınacak.",
+  "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.": "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak."
 }
 
 const en: Record<string, string> = {
@@ -699,7 +707,15 @@ const en: Record<string, string> = {
   "Öğe türü değişti.": "Item type changed.",
   "Öğe türü değişti: {path}": "Item type changed: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Item is currently in use. Close the related application and try again.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "Request did not originate from the trusted application window."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "Request did not originate from the trusted application window.",
+  "Güvenli önbellekler karantinaya alınamadı: {error}": "Could not quarantine safe caches: {error}",
+  "Güvenli önbellekleri karantinaya al": "Quarantine safe caches",
+  "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.": "{count} item(s) ({size}) from {caches} cache(s) will be moved to reversible quarantine.",
+  "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.": "Contents in these folders are recreated automatically by apps when needed.",
+  "Toplu karantina seçimi geçersiz.": "Batch quarantine selection is invalid.",
+  "Seçilen öğeleri karantinaya al": "Quarantine selected items",
+  "{count} öğe geri alınabilir şekilde karantinaya taşınacak.": "{count} item(s) will be moved to reversible quarantine.",
+  "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.": "{skipped} item(s) will be skipped for safety or access reasons."
 }
 
 const de: Record<string, string> = {
@@ -1048,7 +1064,15 @@ const de: Record<string, string> = {
   "Öğe türü değişti.": "Der Elementtyp hat sich geändert.",
   "Öğe türü değişti: {path}": "Der Elementtyp hat sich geändert: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Das Element wird derzeit verwendet. Schließen Sie die zugehörige Anwendung und versuchen Sie es erneut.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "Die Anfrage stammte nicht vom vertrauenswürdigen Anwendungsfenster."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "Die Anfrage stammte nicht vom vertrauenswürdigen Anwendungsfenster.",
+  "Güvenli önbellekler karantinaya alınamadı: {error}": "Sichere Caches konnten nicht in Quarantäne verschoben werden: {error}",
+  "Güvenli önbellekleri karantinaya al": "Sichere Caches in Quarantäne verschieben",
+  "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.": "{count} Element(e) ({size}) aus {caches} Cache(s) werden in die wiederherstellbare Quarantäne verschoben.",
+  "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.": "Die Inhalte dieser Ordner werden von den Apps bei Bedarf automatisch neu erstellt.",
+  "Toplu karantina seçimi geçersiz.": "Die Auswahl für die Sammelquarantäne ist ungültig.",
+  "Seçilen öğeleri karantinaya al": "Ausgewählte Elemente in Quarantäne verschieben",
+  "{count} öğe geri alınabilir şekilde karantinaya taşınacak.": "{count} Element(e) werden in die wiederherstellbare Quarantäne verschoben.",
+  "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.": "{skipped} Element(e) werden aus Sicherheits- oder Zugriffsgründen übersprungen."
 }
 
 const es: Record<string, string> = {
@@ -1397,7 +1421,15 @@ const es: Record<string, string> = {
   "Öğe türü değişti.": "El tipo de elemento cambió.",
   "Öğe türü değişti: {path}": "El tipo de elemento cambió: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "El elemento está en uso actualmente. Cierre la aplicación relacionada e inténtelo de nuevo.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "La solicitud no provino de la ventana de aplicación de confianza."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "La solicitud no provino de la ventana de aplicación de confianza.",
+  "Güvenli önbellekler karantinaya alınamadı: {error}": "No se pudieron poner en cuarentena las cachés seguras: {error}",
+  "Güvenli önbellekleri karantinaya al": "Poner cachés seguras en cuarentena",
+  "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.": "Se moverán {count} elemento(s) ({size}) de {caches} caché(s) a cuarentena reversible.",
+  "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.": "Las aplicaciones vuelven a crear el contenido de estas carpetas cuando lo necesitan.",
+  "Toplu karantina seçimi geçersiz.": "La selección de cuarentena por lotes no es válida.",
+  "Seçilen öğeleri karantinaya al": "Poner elementos seleccionados en cuarentena",
+  "{count} öğe geri alınabilir şekilde karantinaya taşınacak.": "Se moverán {count} elemento(s) a cuarentena reversible.",
+  "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.": "Se omitirán {skipped} elemento(s) por motivos de seguridad o acceso."
 }
 
 const fr: Record<string, string> = {
@@ -1746,7 +1778,15 @@ const fr: Record<string, string> = {
   "Öğe türü değişti.": "Le type d’élément a changé.",
   "Öğe türü değişti: {path}": "Le type d’élément a changé : {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "L’élément est actuellement utilisé. Fermez l’application concernée et réessayez.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "La demande ne provenait pas de la fenêtre d’application de confiance."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "La demande ne provenait pas de la fenêtre d’application de confiance.",
+  "Güvenli önbellekler karantinaya alınamadı: {error}": "Impossible de mettre les caches sûrs en quarantaine : {error}",
+  "Güvenli önbellekleri karantinaya al": "Mettre les caches sûrs en quarantaine",
+  "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.": "{count} élément(s) ({size}) provenant de {caches} cache(s) seront déplacés vers la quarantaine réversible.",
+  "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.": "Le contenu de ces dossiers est recréé automatiquement par les applications au besoin.",
+  "Toplu karantina seçimi geçersiz.": "La sélection de quarantaine groupée est invalide.",
+  "Seçilen öğeleri karantinaya al": "Mettre la sélection en quarantaine",
+  "{count} öğe geri alınabilir şekilde karantinaya taşınacak.": "{count} élément(s) seront déplacés vers la quarantaine réversible.",
+  "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.": "{skipped} élément(s) seront ignorés pour des raisons de sécurité ou d’accès."
 }
 
 const ru: Record<string, string> = {
@@ -2095,7 +2135,15 @@ const ru: Record<string, string> = {
   "Öğe türü değişti.": "Тип элемента изменился.",
   "Öğe türü değişti: {path}": "Тип элемента изменился: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Элемент сейчас используется. Закройте связанное приложение и повторите попытку.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "Запрос поступил не из доверенного окна приложения."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "Запрос поступил не из доверенного окна приложения.",
+  "Güvenli önbellekler karantinaya alınamadı: {error}": "Не удалось переместить безопасные кэши в карантин: {error}",
+  "Güvenli önbellekleri karantinaya al": "Поместить безопасные кэши в карантин",
+  "{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.": "{count} элемент(ов) ({size}) из {caches} кэш(ей) будут перемещены в обратимый карантин.",
+  "Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.": "Содержимое этих папок автоматически пересоздаётся приложениями при необходимости.",
+  "Toplu karantina seçimi geçersiz.": "Некорректный выбор для пакетного карантина.",
+  "Seçilen öğeleri karantinaya al": "Поместить выбранное в карантин",
+  "{count} öğe geri alınabilir şekilde karantinaya taşınacak.": "{count} элемент(ов) будут перемещены в обратимый карантин.",
+  "{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.": "{skipped} элемент(ов) будут пропущены по соображениям безопасности или доступа."
 }
 
 export const mainCatalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }

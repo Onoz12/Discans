@@ -47,6 +47,10 @@ import {
 } from './disk-storage-analyzer'
 import { probeDiskStorageFolderState } from './folder-state'
 import { isTemporaryFilePath } from './quick-cleaner'
+import {
+  cleanSafeCaches,
+  scanSafeCaches
+} from './cache-cleaner'
 import { findDuplicateFiles } from './duplicate-files'
 import { classifyStorageInWorker } from './storage-classification'
 import { isProtectedPath } from './protected-paths'
@@ -488,6 +492,118 @@ async function undoTempCleanup(undoId: unknown): Promise<TempCleanResult> {
     deletedBytes: 0,
     skippedFiles: result.failures.length,
     restoredFiles: result.restoredCount
+  }
+}
+
+async function quarantineBatchScanItems(
+  scanIdValue: unknown,
+  pathsValue: unknown,
+  window: BrowserWindow,
+  labels?: NativeContextMenuLabels
+): Promise<{
+  status: 'cancelled' | 'quarantined'
+  recordId?: string
+  removedPaths: string[]
+  skippedCount: number
+}> {
+  if (typeof scanIdValue !== 'string' || !scanIdValue.trim() || !Array.isArray(pathsValue)) {
+    throw new Error(mt('Toplu karantina seçimi geçersiz.'))
+  }
+  const uniquePaths = [
+    ...new Set(
+      pathsValue.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
+    )
+  ]
+  if (uniquePaths.length === 0) {
+    return { status: 'quarantined', removedPaths: [], skippedCount: 0 }
+  }
+
+  const resolvedTargets: Array<{ path: string; type: 'directory' | 'file' }> = []
+  let skippedCount = 0
+  for (const requestedPath of uniquePaths) {
+    try {
+      const item = await resolveKnownContextItem({
+        kind: 'scan-item',
+        path: requestedPath,
+        scanId: scanIdValue
+      })
+      if (!item || item.isSymbolicLink || isContextItemProtected(item.path)) {
+        skippedCount += 1
+        continue
+      }
+      if (getDiscansTestRoot()) {
+        await assertDiscansTestPath(item.path, mt('Kaldırılacak öğe'))
+      }
+      resolvedTargets.push({ path: item.path, type: item.type })
+    } catch {
+      skippedCount += 1
+    }
+  }
+
+  if (resolvedTargets.length === 0) {
+    return { status: 'quarantined', removedPaths: [], skippedCount }
+  }
+
+  const detailLines = [
+    resolvedTargets
+      .slice(0, 8)
+      .map((entry) => entry.path)
+      .join('\n')
+  ]
+  if (resolvedTargets.length > 8) {
+    detailLines.push(`… (+${resolvedTargets.length - 8})`)
+  }
+  if (skippedCount > 0) {
+    detailLines.push(
+      mt('{skipped} öğe güvenlik veya erişim nedeniyle atlanacak.', { skipped: skippedCount })
+    )
+  }
+
+  const confirmation = await dialog.showMessageBox(window, {
+    type: 'warning',
+    title: labels?.confirmTitle ?? mt('Seçilen öğeleri karantinaya al'),
+    message: mt('{count} öğe geri alınabilir şekilde karantinaya taşınacak.', {
+      count: resolvedTargets.length
+    }),
+    detail: detailLines.join('\n\n'),
+    buttons: [labels?.quarantineConfirm ?? mt('Karantinaya Al'), labels?.cancel ?? mt('Vazgeç')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true
+  })
+  if (confirmation.response !== 0) {
+    return { status: 'cancelled', removedPaths: [], skippedCount }
+  }
+
+  const verifiedItems: Array<{ path: string; type: 'directory' | 'file' }> = []
+  for (const candidate of resolvedTargets) {
+    try {
+      const current = await resolveKnownContextItem({
+        kind: 'scan-item',
+        path: candidate.path,
+        scanId: scanIdValue
+      })
+      if (!current || current.isSymbolicLink || isContextItemProtected(current.path)) {
+        skippedCount += 1
+        continue
+      }
+      verifiedItems.push({ path: current.path, type: current.type })
+    } catch {
+      skippedCount += 1
+    }
+  }
+  if (verifiedItems.length === 0) {
+    return { status: 'quarantined', removedPaths: [], skippedCount }
+  }
+
+  const record = await quarantineItems(verifiedItems)
+  const removedPaths = record.entries.map((entry) => entry.originalPath)
+  for (const removedPath of removedPaths) invalidateKnownScanPath(removedPath)
+  return {
+    status: 'quarantined',
+    recordId: record.id,
+    removedPaths,
+    skippedCount
   }
 }
 
@@ -1188,6 +1304,43 @@ app.whenReady().then(async () => {
   registerInvokeHandler('quick-cleaner:empty-recycle-bin', (event) =>
     emptyRecycleBin(requireTrustedInvoke(event))
   )
+  registerInvokeHandler('quick-cleaner:scan-safe-caches', (event) => {
+    requireTrustedInvoke(event)
+    return scanSafeCaches()
+  })
+  registerInvokeHandler('quick-cleaner:clean-safe-caches', (event, selectedIds: unknown) => {
+    const window = requireTrustedInvoke(event)
+    if (!Array.isArray(selectedIds)) {
+      throw new Error(mt('Toplu karantina seçimi geçersiz.'))
+    }
+    return cleanSafeCaches(
+      selectedIds.filter((id): id is string => typeof id === 'string'),
+      {
+        confirm: async (entries, itemCount, totalBytes) => {
+          const confirmation = await dialog.showMessageBox(window, {
+            type: 'warning',
+            title: mt('Güvenli önbellekleri karantinaya al'),
+            message: mt(
+              '{caches} önbelleğinden {count} öğe ({size}) geri alınabilir şekilde karantinaya taşınacak.',
+              {
+                caches: entries.length,
+                count: itemCount,
+                size: formatByteEstimate(totalBytes)
+              }
+            ),
+            detail: mt(
+              'Bu klasörlerdeki içerikler uygulamalar tarafından gerektiğinde yeniden oluşturulur.'
+            ),
+            buttons: [mt('Karantinaya Al'), mt('Vazgeç')],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true
+          })
+          return confirmation.response === 0
+        }
+      }
+    )
+  })
   registerInvokeHandler('disk-storage-analyzer:list-locations', (event) => {
     requireTrustedInvoke(event)
     const testRoot = getDiscansTestRoot()
@@ -1203,6 +1356,16 @@ app.whenReady().then(async () => {
   registerInvokeHandler(
     'disk-storage-analyzer:quarantine-large-file',
     (event, itemPath: unknown) => quarantineLargeFile(itemPath, requireTrustedInvoke(event))
+  )
+  registerInvokeHandler(
+    'disk-storage-analyzer:quarantine-batch',
+    (event, scanId: unknown, paths: unknown, labels: unknown) =>
+      quarantineBatchScanItems(
+        scanId,
+        paths,
+        requireTrustedInvoke(event),
+        labels === undefined ? undefined : readNativeContextMenuLabels(labels)
+      )
   )
   registerInvokeHandler(
     'disk-storage-analyzer:remove-category-item',

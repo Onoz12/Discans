@@ -2,10 +2,13 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import { createPortal } from 'react-dom'
 import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
+  findAncestorChain,
   removeDiskStoragePathLocally,
   removeDiskStoragePathsLocally,
   selectDuplicateRemovals,
+searchScannedNodes,
   summarizeDiskStorageFiles,
+  summarizeFileExtensions,
   type DeveloperItemKind,
   type DeveloperItemSafety,
   type DiskStorageNode,
@@ -13,6 +16,7 @@ import {
   type DiskStorageResult,
   type DiskStorageScanSummary,
   type DuplicateScanResult,
+  type FileAgeFilter,
   type LargeFileItem,
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
@@ -289,6 +293,7 @@ export default function DiskStorageAnalyzerView({
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [duplicatesBusy, setDuplicatesBusy] = useState(false)
   const [duplicateRemovingPath, setDuplicateRemovingPath] = useState<string | null>(null)
+  const [scanExplorerTab, setScanExplorerTab] = useState<'search' | 'types' | 'unmatched' | null>(null)
   const [activeCategory, setActiveCategory] = useState<RegistryGroupKey | null>(null)
   const requestId = useRef(0)
   const localUpdateSequence = useRef(0)
@@ -299,10 +304,20 @@ export default function DiskStorageAnalyzerView({
   const handleTreemapDrillDown = useCallback((node: DiskStorageNode) => {
     setAncestors((current) => [...current, node])
   }, [])
+  const handleJumpToTreemap = useCallback(
+    (targetPath: string) => {
+      if (!result) return
+      const chain = findAncestorChain(result.children, targetPath)
+      if (chain) setAncestors(chain)
+      setScanExplorerTab(null)
+    },
+    [result]
+  )
   const closeCategoryModal = useCallback(() => setActiveCategory(null), [])
 
   useEffect(() => {
     setActiveCategory(null)
+    setScanExplorerTab(null)
     setScanId(null)
     setLastLocalUpdate(null)
   }, [selectedPath])
@@ -1264,6 +1279,24 @@ export default function DiskStorageAnalyzerView({
                 {t('Yinelenen dosyalar')} ({duplicateResult.groups.length})
               </button>
             )}
+            <button
+              className="button-secondary"
+              disabled={busy || !result}
+              onClick={() => setScanExplorerTab('search')}
+            >
+              {t('Ara ve dosya türleri')}
+            </button>
+            {(result.unknownFolders?.length ?? 0) > 0 && (
+              <button
+                className="button-secondary"
+                disabled={busy}
+                onClick={() => setScanExplorerTab('unmatched')}
+              >
+                {t('Tanınmayan büyük klasörler ({count})', {
+                  count: (result.unknownFolders?.length ?? 0).toLocaleString(getIntlLocale())
+                })}
+              </button>
+            )}
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-white/10 bg-panel">
@@ -1456,6 +1489,33 @@ export default function DiskStorageAnalyzerView({
           }
         />
       )}
+      {scanExplorerTab && result && (
+        <ScanExplorerModal
+          result={result}
+          initialTab={scanExplorerTab}
+          scanId={scanId}
+          sizeUnit={settings.displaySizeUnit}
+          sizeBasis={settings.displaySizeBasis}
+          sortOrder={settings.listSortOrder}
+          onSortOrderChange={(listSortOrder) =>
+            onSettingsChange({ ...settings, listSortOrder })
+          }
+          onJumpToTreemap={handleJumpToTreemap}
+          onClose={() => setScanExplorerTab(null)}
+          onContextMenu={(targetPath, sizeBytes) => {
+            if (scanId) {
+              void handleNativeContextMenu(
+                { kind: 'scan-item', path: targetPath, scanId },
+                targetPath,
+                sizeBytes
+              )
+            }
+          }}
+          onItemRemoved={(targetPath, status, sizeBytes) =>
+            applyLocalRemoval(targetPath, status, sizeBytes)
+          }
+        />
+      )}
       {duplicatesOpen && duplicateResult && (
         <DuplicatesModal
           result={duplicateResult}
@@ -1573,6 +1633,435 @@ function buildModifiedByPath(nodes: readonly DiskStorageNode[]): Map<string, num
     }
   }
   return map
+}
+
+type ScanExplorerTab = 'search' | 'types' | 'unmatched'
+
+function ScanExplorerModal({
+  result,
+  initialTab,
+  scanId,
+  sizeUnit,
+  sizeBasis,
+  sortOrder,
+  onSortOrderChange,
+  onJumpToTreemap,
+  onClose,
+  onContextMenu,
+  onItemRemoved
+}: {
+  result: DiskStorageResult
+  initialTab: ScanExplorerTab
+  scanId: string | null
+  sizeUnit: AppSettings['displaySizeUnit']
+  sizeBasis: AppSettings['displaySizeBasis']
+  sortOrder: ListSortOrder
+  onSortOrderChange: (value: ListSortOrder) => void
+  onJumpToTreemap: (targetPath: string) => void
+  onClose: () => void
+  onContextMenu: (targetPath: string, sizeBytes: number) => void
+  onItemRemoved: (
+    targetPath: string,
+    status: 'quarantined' | 'deleted',
+    sizeBytes: number
+  ) => void
+}) {
+  const [tab, setTab] = useState<ScanExplorerTab>(initialTab)
+  const [query, setQuery] = useState('')
+  const [extensionFilter, setExtensionFilter] = useState<string | null>(null)
+  const [ageFilter, setAgeFilter] = useState<FileAgeFilter>('all')
+  const [pendingPath, setPendingPath] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    setTab(initialTab)
+  }, [initialTab])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
+  const searchData = useMemo(
+    () =>
+      searchScannedNodes(result.children, {
+        query,
+        extension: extensionFilter,
+        ageFilter,
+        limit: 200
+      }),
+    [ageFilter, extensionFilter, query, result.children]
+  )
+
+  const visibleHits = useMemo(
+    () =>
+      sortListItems(
+        searchData.hits.map((hit) => ({
+          ...hit,
+          displaySizeBytes: sizeBasis === 'allocated' ? hit.allocatedSizeBytes : hit.sizeBytes
+        })),
+        sortOrder
+      ),
+    [searchData.hits, sizeBasis, sortOrder]
+  )
+
+  const extensionSummaries = useMemo(
+    () => summarizeFileExtensions(result.children, 30),
+    [result.children]
+  )
+  const maxExtensionBytes = useMemo(
+    () =>
+      extensionSummaries.reduce(
+        (max, entry) =>
+          Math.max(max, sizeBasis === 'allocated' ? entry.allocatedBytes : entry.totalBytes),
+        0
+      ),
+    [extensionSummaries, sizeBasis]
+  )
+
+  const unmatchedFolders = useMemo(
+    () =>
+      sortListItems(
+        (result.unknownFolders ?? []).map((folder) => ({
+          ...folder,
+          displaySizeBytes:
+            sizeBasis === 'allocated'
+              ? folder.allocatedSizeBytes ?? folder.sizeBytes
+              : folder.sizeBytes
+        })),
+        sortOrder
+      ),
+    [result.unknownFolders, sizeBasis, sortOrder]
+  )
+
+  async function handleOpen(targetPath: string) {
+    setPendingPath(targetPath)
+    setError('')
+    try {
+      const api = window.diskStorageAnalyzer
+      if (!api?.openInExplorer) throw new Error(t('Dosya Gezgini bağlantısı kullanılamıyor.'))
+      if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      await api.openInExplorer({ kind: 'scan-item', path: targetPath, scanId })
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    } finally {
+      setPendingPath(null)
+    }
+  }
+
+  async function handleRemove(targetPath: string, sizeBytes: number) {
+    const activityId = createActivityId('scan-explorer-remove')
+    startActivity(activityId, t('Öğe kaldırılıyor…'))
+    setPendingPath(targetPath)
+    setError('')
+    try {
+      if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      const response = await window.diskStorageAnalyzer?.removeCategoryItem(
+        { kind: 'scan-item', path: targetPath, scanId },
+        'choose',
+        getNativeContextMenuLabels()
+      )
+      if (!response) throw new Error(t('Öğe kaldırma özelliği kullanılamıyor.'))
+      if (response.status === 'cancelled') return
+      if (response.status === 'quarantined') announceQuarantineChanged()
+      onItemRemoved(targetPath, response.status, sizeBytes)
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      endActivity(activityId)
+      setPendingPath(null)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Tarama gezgini')}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="category-details-modal flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10">
+        <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold">{t('Tarama gezgini')}</h2>
+            <p className="mt-1 text-xs text-muted">
+              {t('Dosya adına, yola veya türe göre tüm taramada anında arama yapın.')}
+            </p>
+          </div>
+          <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+
+        <div className="flex flex-wrap gap-2 border-b border-white/10 px-5 py-3">
+          {(
+            [
+              ['search', t('Ara')],
+              ['types', t('Dosya türüne göre')],
+              ['unmatched', t('Tanınmayan > 1 GB')]
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`rounded-full border px-3 py-1 text-xs ${
+                tab === key
+                  ? 'border-accent/50 bg-accent/15 text-accent'
+                  : 'border-white/10 bg-canvas text-muted hover:border-white/25 hover:text-ink'
+              }`}
+              onClick={() => setTab(key)}
+            >
+              {label}
+              {key === 'unmatched' ? ` (${result.unknownFolders?.length ?? 0})` : ''}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
+            <ReportableError message={error} />
+          </p>
+        )}
+
+        {tab === 'search' && (
+          <>
+            <div className="flex flex-wrap items-center gap-3 border-b border-white/10 px-5 py-3">
+              <input
+                className="min-h-9 min-w-52 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-sm text-ink outline-none placeholder:text-muted focus:border-accent/60"
+                type="search"
+                placeholder={t('Dosya adı veya yol ara…')}
+                aria-label={t('Dosya adı veya yol ara…')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-5 py-2.5">
+              {(
+                [
+                  ['all', t('Tümü')],
+                  ['6m', t('6+ ay')],
+                  ['1y', t('1+ yıl')]
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`rounded-full border px-3 py-1 text-xs ${
+                    ageFilter === key
+                      ? 'border-accent/50 bg-accent/15 text-accent'
+                      : 'border-white/10 bg-canvas text-muted hover:border-white/25 hover:text-ink'
+                  }`}
+                  onClick={() => setAgeFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+              {extensionFilter && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-400/10 px-3 py-1 text-xs text-sky-200 hover:bg-sky-400/20"
+                  onClick={() => setExtensionFilter(null)}
+                >
+                  <span>{extensionFilter === '(none)' ? t('Uzantısız') : extensionFilter}</span>
+                  <span aria-hidden="true">×</span>
+                  <span className="sr-only">{t('Bu filtreyi temizle')}</span>
+                </button>
+              )}
+              <span className="ml-auto text-xs text-muted tabular-nums">
+                {t('{shown} / {total} eşleşme gösteriliyor', {
+                  shown: visibleHits.length.toLocaleString(getIntlLocale()),
+                  total: searchData.totalMatched.toLocaleString(getIntlLocale())
+                })}
+              </span>
+            </div>
+            {visibleHits.length === 0 ? (
+              <p className="px-5 py-12 text-center text-sm text-muted">
+                {t('Filtreyle eşleşen öğe bulunamadı.')}
+              </p>
+            ) : (
+              <div className="category-details-list max-h-[60vh] flex-1 overflow-y-auto p-3" role="list">
+                <div className="space-y-2">
+                  {visibleHits.map((hit) => {
+                    const size = sizeBasis === 'allocated' ? hit.allocatedSizeBytes : hit.sizeBytes
+                    const pending = pendingPath === hit.path
+                    return (
+                      <div
+                        key={hit.path}
+                        className="category-detail-row flex flex-wrap items-center gap-3 rounded-xl border border-transparent px-3 py-2.5"
+                        role="listitem"
+                        onContextMenu={(event) => {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          onContextMenu(hit.path, hit.sizeBytes)
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="truncate text-sm font-medium">{hit.name}</p>
+                            <CategoryBadge category={hit.category} />
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-muted">
+                            {formatBytes(size, sizeUnit)}
+                            {hit.modifiedAt > 0
+                              ? ` · ${new Date(hit.modifiedAt).toLocaleDateString(getIntlLocale())}`
+                              : ''}
+                          </p>
+                          <p className="mt-0.5 truncate text-[10px] text-muted" title={hit.path}>
+                            {hit.path}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          <button
+                            className="button-secondary px-3 text-xs"
+                            onClick={() => onJumpToTreemap(hit.path)}
+                          >
+                            {t("Treemap'te Aç")}
+                          </button>
+                          <button
+                            className="button-secondary px-3 text-xs"
+                            disabled={pending || !scanId || !window.diskStorageAnalyzer?.openInExplorer}
+                            onClick={() => void handleOpen(hit.path)}
+                          >
+                            {pending ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+                          </button>
+                          <button
+                            className="button-danger px-3 text-xs"
+                            disabled={pending || !scanId}
+                            onClick={() => void handleRemove(hit.path, hit.sizeBytes)}
+                          >
+                            {pending ? t('İşleniyor…') : t('Sil / Kaldır')}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === 'types' && (
+          <div className="category-details-list max-h-[65vh] flex-1 overflow-y-auto p-5">
+            <h3 className="text-sm font-semibold">{t('En çok yer kaplayan dosya türleri')}</h3>
+            <p className="mt-1 text-xs text-muted">
+              {t('Bir satıra tıklayarak o uzantıdaki dosyaları arayın.')}
+            </p>
+            {extensionSummaries.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted">
+                {t('Dosya türü özeti oluşturulamadı.')}
+              </p>
+            ) : (
+              <div className="mt-4 space-y-2.5" role="list">
+                {extensionSummaries.map((entry) => {
+                  const bytes = sizeBasis === 'allocated' ? entry.allocatedBytes : entry.totalBytes
+                  const percent = maxExtensionBytes > 0 ? Math.max(2, (bytes / maxExtensionBytes) * 100) : 0
+                  const label = entry.extension === '(none)' ? t('Uzantısız') : entry.extension
+                  return (
+                    <button
+                      key={entry.extension}
+                      type="button"
+                      className="category-detail-row block w-full rounded-xl border border-white/10 bg-canvas/40 px-4 py-3 text-left"
+                      role="listitem"
+                      onClick={() => {
+                        setExtensionFilter(entry.extension)
+                        setTab('search')
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="font-mono font-semibold text-ink">{label}</span>
+                        <span className="text-xs text-muted tabular-nums">
+                          {t('{count} dosya · {size}', {
+                            count: entry.fileCount.toLocaleString(getIntlLocale()),
+                            size: formatBytes(bytes, sizeUnit)
+                          })}
+                        </span>
+                      </div>
+                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/5">
+                        <div
+                          className="h-full rounded-full bg-accent"
+                          style={{ width: `${percent}%` }}
+                        />
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'unmatched' && (
+          unmatchedFolders.length === 0 ? (
+            <p className="px-5 py-12 text-center text-sm text-muted">
+              {t('Tanınmayan büyük klasör bulunamadı.')}
+            </p>
+          ) : (
+            <div className="category-details-list max-h-[65vh] flex-1 overflow-y-auto p-3" role="list">
+              <div className="space-y-2">
+                {unmatchedFolders.map((folder) => {
+                  const pending = pendingPath === folder.path
+                  return (
+                    <div
+                      key={folder.path}
+                      className="category-detail-row flex flex-wrap items-center gap-3 rounded-xl border border-transparent px-3 py-2.5"
+                      role="listitem"
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        onContextMenu(folder.path, folder.sizeBytes)
+                      }}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{folder.name}</p>
+                        <p className="mt-0.5 text-xs text-muted tabular-nums">
+                          {formatBytes(folder.displaySizeBytes, sizeUnit)}
+                        </p>
+                        <p className="mt-0.5 truncate text-[10px] text-muted" title={folder.path}>
+                          {folder.path}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        <button
+                          className="button-secondary px-3 text-xs"
+                          onClick={() => onJumpToTreemap(folder.path)}
+                        >
+                          {t("Treemap'te Aç")}
+                        </button>
+                        <button
+                          className="button-secondary px-3 text-xs"
+                          disabled={pending || !scanId || !window.diskStorageAnalyzer?.openInExplorer}
+                          onClick={() => void handleOpen(folder.path)}
+                        >
+                          {pending ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+                        </button>
+                        <button
+                          className="button-danger px-3 text-xs"
+                          disabled={pending || !scanId}
+                          onClick={() => void handleRemove(folder.path, folder.sizeBytes)}
+                        >
+                          {pending ? t('İşleniyor…') : t('Sil / Kaldır')}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        )}
+      </div>
+    </div>
+  )
 }
 
 function DuplicatesModal({

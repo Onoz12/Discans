@@ -591,4 +591,12 @@ export const tr: Record<string, string> = {
   "Android Native Build (.cxx)": "Android yerel derlemesi (.cxx)",
   "Dart / Flutter Cache": "Dart / Flutter önbelleği",
   "Expo Cache": "Expo önbelleği",
+  "Son taramadan beri değişiklikler": "Son taramadan beri değişiklikler",
+  "Önceki tarama: {time}": "Önceki tarama: {time}",
+  "Değişiklikleri gör": "Değişiklikleri gör",
+  "Büyüyenler": "Büyüyenler",
+  "Küçülenler": "Küçülenler",
+  "Bu sekmede gösterilecek klasör değişikliği yok.": "Bu sekmede gösterilecek klasör değişikliği yok.",
+  "Yeni": "Yeni",
+  "Treemap'te Aç": "Treemap'te Aç",
 }

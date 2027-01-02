@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  captureDiskStorageBaseline,
   removeDiskStoragePathsLocally,
   summarizeDiskStorageFiles,
   type DiskStorageLocation,
@@ -117,10 +118,15 @@ export default function App() {
   } | null>(null)
   const contextActionSequence = useRef(0)
   const selectedDiskRef = useRef(selectedDisk)
+  const previousSnapshotRef = useRef<CachedDiskSnapshot | null>(null)
 
   useEffect(() => {
     selectedDiskRef.current = selectedDisk
   }, [selectedDisk])
+
+  useEffect(() => {
+    if (cachedSnapshot) previousSnapshotRef.current = cachedSnapshot
+  }, [cachedSnapshot])
 
   useEffect(() => {
     const updater = window.autoUpdater
@@ -448,19 +454,40 @@ export default function App() {
         : undefined
     )
     if (resolvedFileSummaries && resolvedModFolders) {
+      const prior =
+        cachedSnapshot &&
+        normalizeFolderPath(cachedSnapshot.result.rootPath) === normalizeFolderPath(result.rootPath)
+          ? cachedSnapshot
+          : previousSnapshotRef.current &&
+              normalizeFolderPath(previousSnapshotRef.current.result.rootPath) ===
+                normalizeFolderPath(result.rootPath)
+            ? previousSnapshotRef.current
+            : null
+      const nextScannedAt = scanMeta?.scannedAt ?? prior?.scannedAt ?? Date.now()
+      const priorScannedAt = prior?.scannedAt ?? prior?.cachedAt ?? 0
+      const isFreshFullScan =
+        !localUpdate &&
+        prior !== null &&
+        scanMeta?.scannedAt !== undefined &&
+        scanMeta.scannedAt > priorScannedAt
+      const previousBaseline = isFreshFullScan && prior
+        ? captureDiskStorageBaseline(prior.result, priorScannedAt || prior.cachedAt)
+        : prior?.previousBaseline
       const snapshot: CachedDiskSnapshot = {
         result,
         fileSummaries: resolvedFileSummaries,
         modFolders: resolvedModFolders,
         cachedAt: Date.now(),
-        scannedAt: scanMeta?.scannedAt ?? cachedSnapshot?.scannedAt ?? Date.now(),
-        folderState: scanMeta?.folderState ?? cachedSnapshot?.folderState,
+        scannedAt: nextScannedAt,
+        folderState: scanMeta?.folderState ?? prior?.folderState,
         isStale: false,
         lastLocalUpdate:
           localUpdate === null
             ? undefined
-            : localUpdate ?? cachedSnapshot?.lastLocalUpdate
+            : localUpdate ?? cachedSnapshot?.lastLocalUpdate,
+        previousBaseline
       }
+      previousSnapshotRef.current = snapshot
       setCachedSnapshot(snapshot)
       void saveDiskStorageSnapshot(getDiskCacheKey(result.rootPath), snapshot).catch(
         (error: unknown) => {
@@ -482,6 +509,7 @@ export default function App() {
     setFolderResetKey((current) => current + 1)
     setDashboardResult(null)
     setCachedSnapshot(null)
+    previousSnapshotRef.current = null
     setScanTrigger(0)
     setError('')
     setMessage('')
@@ -759,6 +787,7 @@ export default function App() {
     try {
       await clearDiskStorageCache()
       setCachedSnapshot(null)
+      previousSnapshotRef.current = null
       setDashboardResult(null)
       setCacheBytes(await estimateDiskStorageCacheBytes())
       setMessage(t('Disk tarama önbelleği temizlendi.'))

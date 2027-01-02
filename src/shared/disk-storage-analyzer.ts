@@ -1092,6 +1092,210 @@ export interface DuplicateScanResult {
   skippedCount: number
 }
 
+export interface DiskStorageBaselineEntry {
+  path: string
+  name: string
+  sizeBytes: number
+  fileCount: number
+  category: StorageCategory
+}
+
+export interface DiskStorageBaseline {
+  rootPath: string
+  scannedAt: number
+  totalBytes: number
+  fileCount: number
+  entries: DiskStorageBaselineEntry[]
+}
+
+export interface DiskStorageGrowthEntry {
+  path: string
+  name: string
+  category: StorageCategory
+  previousBytes: number
+  currentBytes: number
+  deltaBytes: number
+  change: 'grew' | 'shrank' | 'new' | 'removed'
+}
+
+export interface DiskStorageGrowthDiff {
+  previousScannedAt: number
+  currentScannedAt: number
+  previousTotalBytes: number
+  currentTotalBytes: number
+  netDeltaBytes: number
+  growing: DiskStorageGrowthEntry[]
+  shrinking: DiskStorageGrowthEntry[]
+}
+
+function collectDepthLimitedDirectories(
+  nodes: readonly DiskStorageNode[],
+  maxDepth = 4
+): DiskStorageNode[] {
+  const dirs: DiskStorageNode[] = []
+  const stack: Array<{ node: DiskStorageNode; depth: number }> = []
+  for (let index = nodes.length - 1; index >= 0; index -= 1) {
+    stack.push({ node: nodes[index], depth: 1 })
+  }
+  while (stack.length > 0) {
+    const frame = stack.pop()
+    if (!frame || frame.node.type !== 'directory' || frame.depth > maxDepth) continue
+    dirs.push(frame.node)
+    if (frame.depth < maxDepth) {
+      for (let index = frame.node.children.length - 1; index >= 0; index -= 1) {
+        if (frame.node.children[index].type === 'directory') {
+          stack.push({ node: frame.node.children[index], depth: frame.depth + 1 })
+        }
+      }
+    }
+  }
+  return dirs
+}
+
+export function captureDiskStorageBaseline(
+  result: DiskStorageResult,
+  scannedAt: number,
+  maxEntries = 1500,
+  minEntryBytes = 1024 * 1024
+): DiskStorageBaseline {
+  const entries = collectDepthLimitedDirectories(result.children, 4)
+    .filter((node) => node.sizeBytes >= minEntryBytes)
+    .sort((left, right) => right.sizeBytes - left.sizeBytes || left.path.localeCompare(right.path))
+    .slice(0, Math.max(1, maxEntries))
+    .map((node) => ({
+      path: node.path,
+      name: node.name,
+      sizeBytes: node.sizeBytes,
+      fileCount: node.fileCount,
+      category: node.category
+    }))
+
+  return {
+    rootPath: result.rootPath,
+    scannedAt,
+    totalBytes: result.totalBytes,
+    fileCount: result.fileCount,
+    entries
+  }
+}
+
+function pruneRedundantAncestors(
+  entries: DiskStorageGrowthEntry[]
+): DiskStorageGrowthEntry[] {
+  const normalized = entries.map((entry) => ({
+    entry,
+    key: comparablePath(entry.path),
+    absDelta: Math.abs(entry.deltaBytes)
+  }))
+  return normalized
+    .filter((candidate) => {
+      if (candidate.absDelta <= 0) return false
+      const dominatedByDescendant = normalized.some(
+        (other) =>
+          other.key !== candidate.key &&
+          isSameOrDescendantPath(candidate.key, other.key) &&
+          other.absDelta >= candidate.absDelta * 0.95
+      )
+      return !dominatedByDescendant
+    })
+    .map((item) => item.entry)
+}
+
+export function computeDiskStorageGrowthDiff(
+  previous: DiskStorageBaseline,
+  current: DiskStorageResult,
+  currentScannedAt: number,
+  minDeltaBytes = 5 * 1024 ** 2,
+  maxItemsPerSide = 40
+): DiskStorageGrowthDiff {
+  const previousMap = new Map<string, DiskStorageBaselineEntry>()
+  for (const entry of previous.entries) {
+    previousMap.set(comparablePath(entry.path), entry)
+  }
+  const currentMap = new Map<string, DiskStorageNode>()
+  for (const node of collectDepthLimitedDirectories(current.children, 4)) {
+    if (node.sizeBytes > 0) currentMap.set(comparablePath(node.path), node)
+  }
+
+  const allKeys = new Set<string>([...previousMap.keys(), ...currentMap.keys()])
+  const growingRaw: DiskStorageGrowthEntry[] = []
+  const shrinkingRaw: DiskStorageGrowthEntry[] = []
+
+  for (const key of allKeys) {
+    const prev = previousMap.get(key)
+    const curr = currentMap.get(key)
+    const previousBytes = prev?.sizeBytes ?? 0
+    const currentBytes = curr?.sizeBytes ?? 0
+    const deltaBytes = currentBytes - previousBytes
+    if (Math.abs(deltaBytes) < minDeltaBytes) continue
+
+    const entry: DiskStorageGrowthEntry = {
+      path: curr?.path ?? prev!.path,
+      name: curr?.name ?? prev!.name,
+      category: curr?.category ?? prev!.category,
+      previousBytes,
+      currentBytes,
+      deltaBytes,
+      change: !prev
+        ? 'new'
+        : !curr
+          ? 'removed'
+          : deltaBytes > 0
+            ? 'grew'
+            : 'shrank'
+    }
+    if (deltaBytes > 0) growingRaw.push(entry)
+    else shrinkingRaw.push(entry)
+  }
+
+  const growing = pruneRedundantAncestors(growingRaw)
+    .sort((left, right) => right.deltaBytes - left.deltaBytes || left.name.localeCompare(right.name))
+    .slice(0, Math.max(1, maxItemsPerSide))
+  const shrinking = pruneRedundantAncestors(shrinkingRaw)
+    .sort((left, right) => left.deltaBytes - right.deltaBytes || left.name.localeCompare(right.name))
+    .slice(0, Math.max(1, maxItemsPerSide))
+
+  return {
+    previousScannedAt: previous.scannedAt,
+    currentScannedAt,
+    previousTotalBytes: previous.totalBytes,
+    currentTotalBytes: current.totalBytes,
+    netDeltaBytes: current.totalBytes - previous.totalBytes,
+    growing,
+    shrinking
+  }
+}
+
+export function findAncestorChain(
+  nodes: readonly DiskStorageNode[],
+  targetPath: string
+): DiskStorageNode[] | null {
+  const normalizedTarget = comparablePath(targetPath)
+  if (!normalizedTarget) return null
+  const stack: Array<{ node: DiskStorageNode; chain: DiskStorageNode[] }> = []
+  for (let index = nodes.length - 1; index >= 0; index -= 1) {
+    stack.push({ node: nodes[index], chain: [] })
+  }
+  while (stack.length > 0) {
+    const frame = stack.pop()
+    if (!frame) continue
+    const nodeKey = comparablePath(frame.node.path)
+    if (nodeKey === normalizedTarget) {
+      return frame.node.type === 'directory' ? [...frame.chain, frame.node] : frame.chain
+    }
+    if (
+      frame.node.type === 'directory' &&
+      isSameOrDescendantPath(nodeKey, normalizedTarget)
+    ) {
+      const nextChain = [...frame.chain, frame.node]
+      for (let index = frame.node.children.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: frame.node.children[index], chain: nextChain })
+      }
+    }
+  }
+  return null
+}
+
 export interface DiskStorageAnalyzerApi {
   listLocations(): Promise<DiskStorageLocation[]>
   chooseFolder(): Promise<string | null>

@@ -5,6 +5,7 @@ export type NativeContextMenuTarget =
 export interface NativeContextMenuLabels {
   openLocation: string
   copyPath: string
+  moveToDrive: string
   quarantine: string
   permanentlyDelete: string
   uninstall: string
@@ -20,6 +21,7 @@ export interface NativeContextMenuLabels {
 export type NativeContextMenuAction =
   | 'open'
   | 'copy'
+  | 'move-to-drive'
   | 'quarantine'
   | 'delete'
   | 'uninstall'

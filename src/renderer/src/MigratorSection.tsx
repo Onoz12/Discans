@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   MigrationDrive,
   MigrationProgress,
   MigrationResult
 } from '../../shared/migrator'
+import type { DiskStorageResult } from '../../shared/disk-storage-analyzer'
+import type { InstalledApplication } from '../../shared/uninstaller'
+import type { AppSettings } from '../../shared/app-settings'
+import {
+  buildMigrationSuggestions,
+  pickBestTargetDrive
+} from '../../shared/migration-suggestions'
 import DesktopOnlyNotice from './DesktopOnlyNotice'
 import { ReportableError } from './FeedbackWidget'
 import LoadingStatus from './LoadingStatus'
@@ -36,7 +43,17 @@ const INITIAL_PROGRESS: MigrationProgress = {
   message: ''
 }
 
-export default function MigratorSection() {
+export default function MigratorSection({
+  initialSourcePath = null,
+  onConsumeInitialSourcePath,
+  scanResult = null,
+  sizeUnit = 'auto'
+}: {
+  initialSourcePath?: string | null
+  onConsumeInitialSourcePath?: () => void
+  scanResult?: DiskStorageResult | null
+  sizeUnit?: AppSettings['displaySizeUnit']
+} = {}) {
   const desktopAvailable =
     typeof window !== 'undefined' &&
     typeof window.migrator?.listDrives === 'function' &&
@@ -45,6 +62,7 @@ export default function MigratorSection() {
     typeof window.migrator?.migrate === 'function' &&
     typeof window.migrator?.onProgress === 'function'
   const [drives, setDrives] = useState<MigrationDrive[]>([])
+  const [applications, setApplications] = useState<InstalledApplication[]>([])
   const [sourcePath, setSourcePath] = useState('')
   const [targetDirectory, setTargetDirectory] = useState('')
   const [selectedTargetDrive, setSelectedTargetDrive] = useState('')
@@ -111,6 +129,41 @@ export default function MigratorSection() {
       unsubscribe()
     }
   }, [desktopAvailable])
+
+  useEffect(() => {
+    let active = true
+    if (!desktopAvailable || !window.uninstaller?.listInstalledApplications) return
+    void window.uninstaller
+      .listInstalledApplications()
+      .then((inventory) => {
+        if (active) setApplications(inventory.applications)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [desktopAvailable])
+
+  useEffect(() => {
+    if (!initialSourcePath || loadingDrives) return
+    setSourcePath(initialSourcePath)
+    const best = pickBestTargetDrive(initialSourcePath, drives)
+    if (best) {
+      setSelectedTargetDrive(best.path)
+      setTargetDirectory(best.path)
+    }
+    onConsumeInitialSourcePath?.()
+  }, [drives, initialSourcePath, loadingDrives, onConsumeInitialSourcePath])
+
+  const suggestions = useMemo(
+    () =>
+      buildMigrationSuggestions({
+        scanResult,
+        applications,
+        availableDrives: drives
+      }),
+    [applications, drives, scanResult]
+  )
 
   async function handleChooseSource() {
     setError('')
@@ -238,6 +291,65 @@ export default function MigratorSection() {
 
       {!desktopAvailable && <DesktopOnlyNotice moduleName="Disk Migrator" />}
       {showLoading && <LoadingStatus label={t('Yükleniyor…')} />}
+
+      {suggestions.length > 0 && (
+        <section className="mb-5 rounded-2xl border border-white/10 bg-panel p-5">
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold">{t('Önerilen büyük klasörler')}</h2>
+            <p className="mt-1 text-xs text-muted">
+              {t('Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.')}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {suggestions.map((suggestion) => {
+              const categoryLabel =
+                suggestion.category === 'game'
+                  ? t('Oyun')
+                  : suggestion.category === 'developer'
+                    ? t('Kodlama / Geliştirici')
+                    : t('Uygulama')
+              const sizeText =
+                sizeUnit === 'mb'
+                  ? `${(suggestion.sizeBytes / 1024 ** 2).toFixed(1)} MB`
+                  : sizeUnit === 'gb'
+                    ? `${(suggestion.sizeBytes / 1024 ** 3).toFixed(2)} GB`
+                    : formatBytes(suggestion.sizeBytes)
+              return (
+                <button
+                  key={suggestion.id}
+                  type="button"
+                  disabled={busy}
+                  className="category-detail-row flex flex-col items-start rounded-xl border border-white/10 bg-canvas/50 p-3 text-left"
+                  onClick={() => {
+                    setSourcePath(suggestion.path)
+                    const best = pickBestTargetDrive(suggestion.path, drives)
+                    if (best) {
+                      setSelectedTargetDrive(best.path)
+                      setTargetDirectory(best.path)
+                    }
+                  }}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium">{suggestion.name}</span>
+                    <span className="shrink-0 text-xs font-semibold text-accent tabular-nums">
+                      {sizeText}
+                    </span>
+                  </div>
+                  <span className="mt-1 text-[11px] text-muted">
+                    {suggestion.toolName ?? categoryLabel} · {suggestion.sourceDrive}
+                  </span>
+                  <span
+                    className="mt-1 w-full truncate text-[10px] text-muted"
+                    title={suggestion.path}
+                  >
+                    {suggestion.path}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <article className="rounded-2xl border border-white/10 bg-panel p-5">

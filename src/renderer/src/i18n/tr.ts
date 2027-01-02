@@ -626,4 +626,8 @@ export const tr: Record<string, string> = {
   "{count} dosya · {size}": "{count} dosya · {size}",
   "Dosya türü özeti oluşturulamadı.": "Dosya türü özeti oluşturulamadı.",
   "Tanınmayan büyük klasör bulunamadı.": "Tanınmayan büyük klasör bulunamadı.",
+  "Başka sürücüye taşı…": "Başka sürücüye taşı…",
+  "Taşı": "Taşı",
+  "Önerilen büyük klasörler": "Önerilen büyük klasörler",
+  "Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.": "Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.",
 }

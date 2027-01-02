@@ -689,6 +689,7 @@ function readNativeContextMenuLabels(value: unknown): NativeContextMenuLabels {
   return {
     openLocation: read('openLocation'),
     copyPath: read('copyPath'),
+    moveToDrive: read('moveToDrive'),
     quarantine: read('quarantine'),
     permanentlyDelete: read('permanentlyDelete'),
     uninstall: read('uninstall'),
@@ -1015,8 +1016,14 @@ async function showNativeContextMenu(
       { label: labels.copyPath, click: () => { selectedAction = 'copy' } }
     )
     if (canRemove) {
+      template.push({ type: 'separator' })
+      if (item.type === 'directory') {
+        template.push({
+          label: labels.moveToDrive,
+          click: () => { selectedAction = 'move-to-drive' }
+        })
+      }
       template.push(
-        { type: 'separator' },
         { label: labels.quarantine, click: () => { selectedAction = 'quarantine' } },
         { label: labels.permanentlyDelete, click: () => { selectedAction = 'delete' } }
       )

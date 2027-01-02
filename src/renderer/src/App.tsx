@@ -118,6 +118,7 @@ export default function App() {
     appId: string
     action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
   } | null>(null)
+  const [pendingMigrationSourcePath, setPendingMigrationSourcePath] = useState<string | null>(null)
   const contextActionSequence = useRef(0)
   const selectedDiskRef = useRef(selectedDisk)
 
@@ -750,6 +751,11 @@ export default function App() {
     if (nextPage !== 'dashboard') setScanTrigger(0)
   }
 
+  function handleMoveToDrive(folderPath: string) {
+    setPendingMigrationSourcePath(folderPath)
+    navigate('migrator')
+  }
+
   function handleOverviewApplicationContextAction(
     appId: string,
     action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
@@ -1065,6 +1071,7 @@ export default function App() {
               onPreparingChange={handlePreparingResults}
               onSettingsChange={(nextSettings) => void updateSettings(nextSettings)}
               onApplicationMenuAction={handleOverviewApplicationContextAction}
+              onMoveToDrive={handleMoveToDrive}
             />
           </ModuleErrorBoundary>
         ) : page === 'uninstaller' ? (
@@ -1079,6 +1086,7 @@ export default function App() {
               onSortOrderChange={(listSortOrder) =>
                 void updateSettings({ ...settings, listSortOrder })
               }
+              onMoveToDrive={handleMoveToDrive}
             />
           </ModuleErrorBoundary>
         ) : page === 'quarantine' ? (
@@ -1090,7 +1098,12 @@ export default function App() {
           </ModuleErrorBoundary>
         ) : page === 'migrator' ? (
           <ModuleErrorBoundary key="migrator" moduleName={t('Disk Migrator')}>
-            <MigratorSection />
+            <MigratorSection
+              initialSourcePath={pendingMigrationSourcePath}
+              onConsumeInitialSourcePath={() => setPendingMigrationSourcePath(null)}
+              scanResult={dashboardResult}
+              sizeUnit={settings.displaySizeUnit}
+            />
           </ModuleErrorBoundary>
         ) : (
           <SettingsSection

@@ -259,6 +259,7 @@ interface DiskStorageAnalyzerViewProps {
     appId: string,
     action: Extract<NativeContextMenuAction, 'uninstall' | 'scan-leftovers'>
   ) => void
+  onMoveToDrive?: (folderPath: string) => void
 }
 
 export default function DiskStorageAnalyzerView({
@@ -271,7 +272,8 @@ export default function DiskStorageAnalyzerView({
   onBusyChange,
   onPreparingChange,
   onSettingsChange,
-  onApplicationMenuAction
+  onApplicationMenuAction,
+  onMoveToDrive
 }: DiskStorageAnalyzerViewProps) {
   const desktopAvailable =
     typeof window !== 'undefined' &&
@@ -775,6 +777,10 @@ export default function DiskStorageAnalyzerView({
         const api = window.nativeContextMenu
         if (!api) throw new Error(t('Bağlam menüsü kullanılamıyor.'))
         await api.copyPath(target)
+        return
+      }
+      if (action === 'move-to-drive') {
+        onMoveToDrive?.(fallbackPath)
         return
       }
       if (action === 'uninstall' || action === 'scan-leftovers') {
@@ -1582,6 +1588,7 @@ export default function DiskStorageAnalyzerView({
           onBatchRemoved={(paths, totalBytes) =>
             applyBatchLocalRemoval(paths, 'quarantined', totalBytes)
           }
+          onMoveToDrive={onMoveToDrive}
         />
       )}
       {activeCategory && activeCategory !== 'media' && activeCategory !== 'developer' && (
@@ -1614,6 +1621,7 @@ export default function DiskStorageAnalyzerView({
           onItemRemoved={(item, status) =>
             item.path && applyLocalRemoval(item.path, status, item.sizeBytes)
           }
+          onMoveToDrive={onMoveToDrive}
         />
       )}
     </section>
@@ -2632,7 +2640,8 @@ function DeveloperToolsModal({
   onClose,
   onContextMenu,
   onItemRemoved,
-  onBatchRemoved
+  onBatchRemoved,
+  onMoveToDrive
 }: {
   items: DeveloperModalItem[]
   groups: DeveloperStorageGroup[]
@@ -2648,6 +2657,7 @@ function DeveloperToolsModal({
     status: 'quarantined' | 'deleted'
   ) => void
   onBatchRemoved: (paths: string[], totalBytes: number) => void
+  onMoveToDrive?: (folderPath: string) => void
 }) {
   const [filter, setFilter] = useState<DeveloperFilterKey>('all')
   const [search, setSearch] = useState('')
@@ -3202,6 +3212,18 @@ function DeveloperToolsModal({
                                     </p>
                                   </div>
                                   <div className="flex shrink-0 gap-2">
+                                    {onMoveToDrive && item.path && (
+                                      <button
+                                        className="button-secondary shrink-0 px-3 text-xs"
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          onClose()
+                                          onMoveToDrive(item.path!)
+                                        }}
+                                      >
+                                        {t('Taşı')}
+                                      </button>
+                                    )}
                                     <button
                                       className="button-secondary shrink-0 px-3 text-xs"
                                       disabled={
@@ -3255,7 +3277,8 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
   onSortOrderChange,
   onClose,
   onContextMenu,
-  onItemRemoved
+  onItemRemoved,
+  onMoveToDrive
 }: {
   group: (typeof registryGroups)[number]
   items: CategoryDetailsItem[]
@@ -3270,6 +3293,7 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
     item: CategoryDetailsItem,
     status: 'quarantined' | 'deleted'
   ) => void
+  onMoveToDrive?: (folderPath: string) => void
 }) {
   const [firstVisibleRow, setFirstVisibleRow] = useState(0)
   const [iconMap, setIconMap] = useState<Record<string, string | null>>({})
@@ -3441,6 +3465,18 @@ const CategoryDetailsModal = memo(function CategoryDetailsModal({
   function renderItemActions(item: CategoryDetailsItem) {
     return (
       <div className="flex shrink-0 gap-2">
+        {onMoveToDrive && item.isDirectory && item.path && (
+          <button
+            className="button-secondary shrink-0 px-3 text-xs"
+            onClick={(event) => {
+              event.stopPropagation()
+              onClose()
+              onMoveToDrive(item.path!)
+            }}
+          >
+            {t('Taşı')}
+          </button>
+        )}
         <button
           className="button-secondary shrink-0 px-3 text-xs"
           disabled={

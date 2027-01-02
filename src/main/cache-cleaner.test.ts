@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -19,7 +19,7 @@ function testProtectedContext(root: string): ProtectedPathContext {
 }
 
 test('scanSafeCaches discovers non-empty safe directories and skips empty, missing, protected, and symlinks', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'discans-safe-cache-scan-'))
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'discans-safe-cache-scan-')))
   try {
     const validCache = path.join(root, 'DXCache')
     const emptyCache = path.join(root, 'EmptyCache')
@@ -56,7 +56,7 @@ test('scanSafeCaches discovers non-empty safe directories and skips empty, missi
 })
 
 test('cleanSafeCaches quarantines selected cache children and restores cleanly', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'discans-safe-cache-clean-'))
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'discans-safe-cache-clean-')))
   const previousTestRoot = process.env.DISCANS_TEST_ROOT
   process.env.DISCANS_TEST_ROOT = root
   try {

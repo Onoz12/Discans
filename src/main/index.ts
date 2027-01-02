@@ -42,6 +42,7 @@ import type {
 import { classifyStorageInventory, filterLargeFiles } from '../shared/disk-storage-analyzer'
 import {
   listDiskStorageLocations,
+  listQuickScanPresets,
   readDriveSpace,
   scanDiskStorage
 } from './disk-storage-analyzer'
@@ -1196,6 +1197,51 @@ app.whenReady().then(async () => {
     }
     return listDiskStorageLocations()
   })
+  registerInvokeHandler('disk-storage-analyzer:list-quick-presets', (event) => {
+    requireTrustedInvoke(event)
+    if (getDiscansTestRoot()) return []
+    return listQuickScanPresets()
+  })
+  registerInvokeHandler(
+    'disk-storage-analyzer:export-report',
+    async (event, params: unknown) => {
+      const window = requireTrustedInvoke(event)
+      if (typeof params !== 'object' || params === null) {
+        throw new Error(mt('Rapor biçimi geçersiz.'))
+      }
+      const format = Object.getOwnPropertyDescriptor(params, 'format')?.value
+      const defaultFileName = Object.getOwnPropertyDescriptor(params, 'defaultFileName')?.value
+      const content = Object.getOwnPropertyDescriptor(params, 'content')?.value
+      if (format !== 'csv' && format !== 'json') {
+        throw new Error(mt('Rapor biçimi geçersiz.'))
+      }
+      if (typeof content !== 'string' || content.length > 50 * 1024 * 1024) {
+        throw new Error(mt('Dışa aktarma içeriği geçersiz veya çok büyük.'))
+      }
+      const rawName = typeof defaultFileName === 'string' ? defaultFileName : `discans-scan.${format}`
+      const safeName =
+        path.basename(rawName).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120) ||
+        `discans-scan.${format}`
+      const saveResult = await dialog.showSaveDialog(window, {
+        title: mt('Tarama raporunu dışa aktar'),
+        defaultPath: safeName,
+        filters: [
+          {
+            name: format === 'csv' ? mt('CSV dosyaları') : mt('JSON dosyaları'),
+            extensions: [format]
+          }
+        ]
+      })
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { status: 'cancelled' as const }
+      }
+      const targetPath = getDiscansTestRoot()
+        ? await assertDiscansTestPath(saveResult.filePath, mt('Rapor dosyası'))
+        : saveResult.filePath
+      await writeFile(targetPath, content, 'utf8')
+      return { status: 'saved' as const, filePath: targetPath }
+    }
+  )
   registerInvokeHandler('disk-storage-analyzer:open-in-explorer', (event, itemPath: unknown) => {
     requireTrustedInvoke(event)
     return openDiskItemInExplorer(itemPath)

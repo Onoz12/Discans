@@ -1,4 +1,5 @@
 import { lstat, opendir, realpath, stat, statfs } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import type {
   DiskStorageLocation,
@@ -6,6 +7,8 @@ import type {
   DiskStorageProgress,
   DiskStorageResult,
   DiskStorageSkippedItem,
+  QuickScanPreset,
+  QuickScanPresetId,
   StorageCategory,
   StorageCategoryTotals
 } from '../shared/disk-storage-analyzer'
@@ -166,6 +169,33 @@ export async function readDriveSpace(
     driveTotalBytes: Number.isFinite(total) ? total : null,
     driveFreeBytes: Number.isFinite(free) ? free : null
   }
+}
+
+export async function listQuickScanPresets(): Promise<QuickScanPreset[]> {
+  const home = os.homedir()
+  const candidates: Array<{ id: QuickScanPresetId; candidatePath: string | undefined }> = [
+    { id: 'user-profile', candidatePath: home },
+    { id: 'appdata-local', candidatePath: process.env.LOCALAPPDATA },
+    { id: 'appdata-roaming', candidatePath: process.env.APPDATA },
+    { id: 'downloads', candidatePath: home ? path.join(home, 'Downloads') : undefined }
+  ]
+  const presets: QuickScanPreset[] = []
+  const seen = new Set<string>()
+  for (const { id, candidatePath } of candidates) {
+    if (!candidatePath || !path.isAbsolute(candidatePath)) continue
+    const resolved = path.resolve(candidatePath)
+    const key = resolved.toLocaleLowerCase('en-US')
+    if (seen.has(key)) continue
+    try {
+      const info = await stat(resolved)
+      if (!info.isDirectory()) continue
+      seen.add(key)
+      presets.push({ id, path: resolved })
+    } catch {
+      continue
+    }
+  }
+  return presets
 }
 
 export async function listDiskStorageLocations(): Promise<DiskStorageLocation[]> {

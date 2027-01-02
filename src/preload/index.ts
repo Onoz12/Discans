@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('appInfo', {
 
 const diskStorageAnalyzerApi: DiskStorageAnalyzerApi = {
   listLocations: () => ipcRenderer.invoke('disk-storage-analyzer:list-locations'),
+  listQuickScanPresets: () => ipcRenderer.invoke('disk-storage-analyzer:list-quick-presets'),
+  exportReport: (params) => ipcRenderer.invoke('disk-storage-analyzer:export-report', params),
   chooseFolder: () => ipcRenderer.invoke('disk-storage-analyzer:choose-folder'),
   openInExplorer: (target) =>
     ipcRenderer.invoke('disk-storage-analyzer:open-in-explorer', target),

@@ -350,7 +350,13 @@ const tr: Record<string, string> = {
   "Öğe türü değişti.": "Öğe türü değişti.",
   "Öğe türü değişti: {path}": "Öğe türü değişti: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "İstek güvenilir uygulama penceresinden gelmedi."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "İstek güvenilir uygulama penceresinden gelmedi.",
+  "Rapor biçimi geçersiz.": "Rapor biçimi geçersiz.",
+  "Dışa aktarma içeriği geçersiz veya çok büyük.": "Dışa aktarma içeriği geçersiz veya çok büyük.",
+  "Tarama raporunu dışa aktar": "Tarama raporunu dışa aktar",
+  "CSV dosyaları": "CSV dosyaları",
+  "JSON dosyaları": "JSON dosyaları",
+  "Rapor dosyası": "Rapor dosyası"
 }
 
 const en: Record<string, string> = {
@@ -699,7 +705,13 @@ const en: Record<string, string> = {
   "Öğe türü değişti.": "Item type changed.",
   "Öğe türü değişti: {path}": "Item type changed: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Item is currently in use. Close the related application and try again.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "Request did not originate from the trusted application window."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "Request did not originate from the trusted application window.",
+  "Rapor biçimi geçersiz.": "Report format is invalid.",
+  "Dışa aktarma içeriği geçersiz veya çok büyük.": "Export content is invalid or too large.",
+  "Tarama raporunu dışa aktar": "Export scan report",
+  "CSV dosyaları": "CSV files",
+  "JSON dosyaları": "JSON files",
+  "Rapor dosyası": "Report file"
 }
 
 const de: Record<string, string> = {
@@ -1048,7 +1060,13 @@ const de: Record<string, string> = {
   "Öğe türü değişti.": "Der Elementtyp hat sich geändert.",
   "Öğe türü değişti: {path}": "Der Elementtyp hat sich geändert: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Das Element wird derzeit verwendet. Schließen Sie die zugehörige Anwendung und versuchen Sie es erneut.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "Die Anfrage stammte nicht vom vertrauenswürdigen Anwendungsfenster."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "Die Anfrage stammte nicht vom vertrauenswürdigen Anwendungsfenster.",
+  "Rapor biçimi geçersiz.": "Das Berichtsformat ist ungültig.",
+  "Dışa aktarma içeriği geçersiz veya çok büyük.": "Der Exportinhalt ist ungültig oder zu groß.",
+  "Tarama raporunu dışa aktar": "Scan-Bericht exportieren",
+  "CSV dosyaları": "CSV-Dateien",
+  "JSON dosyaları": "JSON-Dateien",
+  "Rapor dosyası": "Berichtsdatei"
 }
 
 const es: Record<string, string> = {
@@ -1397,7 +1415,13 @@ const es: Record<string, string> = {
   "Öğe türü değişti.": "El tipo de elemento cambió.",
   "Öğe türü değişti: {path}": "El tipo de elemento cambió: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "El elemento está en uso actualmente. Cierre la aplicación relacionada e inténtelo de nuevo.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "La solicitud no provino de la ventana de aplicación de confianza."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "La solicitud no provino de la ventana de aplicación de confianza.",
+  "Rapor biçimi geçersiz.": "El formato del informe no es válido.",
+  "Dışa aktarma içeriği geçersiz veya çok büyük.": "El contenido exportado no es válido o es demasiado grande.",
+  "Tarama raporunu dışa aktar": "Exportar informe del análisis",
+  "CSV dosyaları": "Archivos CSV",
+  "JSON dosyaları": "Archivos JSON",
+  "Rapor dosyası": "Archivo de informe"
 }
 
 const fr: Record<string, string> = {
@@ -1746,7 +1770,13 @@ const fr: Record<string, string> = {
   "Öğe türü değişti.": "Le type d’élément a changé.",
   "Öğe türü değişti: {path}": "Le type d’élément a changé : {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "L’élément est actuellement utilisé. Fermez l’application concernée et réessayez.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "La demande ne provenait pas de la fenêtre d’application de confiance."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "La demande ne provenait pas de la fenêtre d’application de confiance.",
+  "Rapor biçimi geçersiz.": "Le format du rapport est invalide.",
+  "Dışa aktarma içeriği geçersiz veya çok büyük.": "Le contenu exporté est invalide ou trop volumineux.",
+  "Tarama raporunu dışa aktar": "Exporter le rapport d’analyse",
+  "CSV dosyaları": "Fichiers CSV",
+  "JSON dosyaları": "Fichiers JSON",
+  "Rapor dosyası": "Fichier de rapport"
 }
 
 const ru: Record<string, string> = {
@@ -2095,7 +2125,13 @@ const ru: Record<string, string> = {
   "Öğe türü değişti.": "Тип элемента изменился.",
   "Öğe türü değişti: {path}": "Тип элемента изменился: {path}",
   "Öğe şu anda kullanımda. İlgili uygulamayı kapatıp yeniden deneyin.": "Элемент сейчас используется. Закройте связанное приложение и повторите попытку.",
-  "İstek güvenilir uygulama penceresinden gelmedi.": "Запрос поступил не из доверенного окна приложения."
+  "İstek güvenilir uygulama penceresinden gelmedi.": "Запрос поступил не из доверенного окна приложения.",
+  "Rapor biçimi geçersiz.": "Недопустимый формат отчёта.",
+  "Dışa aktarma içeriği geçersiz veya çok büyük.": "Содержимое экспорта недопустимо или слишком велико.",
+  "Tarama raporunu dışa aktar": "Экспортировать отчёт сканирования",
+  "CSV dosyaları": "Файлы CSV",
+  "JSON dosyaları": "Файлы JSON",
+  "Rapor dosyası": "Файл отчёта"
 }
 
 export const mainCatalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }

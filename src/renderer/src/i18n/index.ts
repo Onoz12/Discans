@@ -3517,6 +3517,91 @@ Object.assign(ru, {
   'Expo Cache': 'Кэш Expo'
 })
 
+Object.assign(en, {
+  'Hızlı tarama…': 'Quick scan…',
+  'Kullanıcı klasörü': 'User profile',
+  'AppData (Yerel)': 'AppData (Local)',
+  'AppData (Dolaşım)': 'AppData (Roaming)',
+  'İndirilenler': 'Downloads',
+  'Rapor dışa aktarma özelliği kullanılamıyor.': 'Report export is unavailable.',
+  'Rapor kaydedildi: {path}': 'Report saved: {path}',
+  'CSV dışa aktar': 'Export CSV',
+  'JSON dışa aktar': 'Export JSON',
+  'Klasör içeriği': 'Folder contents',
+  'Bu klasörde filtrele…': 'Filter in this folder…',
+  'Kategori filtresi': 'Category filter',
+  'Bu klasörde eşleşen öğe yok.': 'No matching items in this folder.',
+  'Tümünü göster ({count})': 'Show all ({count})'
+})
+
+Object.assign(de, {
+  'Hızlı tarama…': 'Schnellscan…',
+  'Kullanıcı klasörü': 'Benutzerprofil',
+  'AppData (Yerel)': 'AppData (Lokal)',
+  'AppData (Dolaşım)': 'AppData (Roaming-Ordner)',
+  'İndirilenler': 'Download-Ordner',
+  'Rapor dışa aktarma özelliği kullanılamıyor.': 'Berichtsexport ist nicht verfügbar.',
+  'Rapor kaydedildi: {path}': 'Bericht gespeichert: {path}',
+  'CSV dışa aktar': 'CSV exportieren',
+  'JSON dışa aktar': 'JSON exportieren',
+  'Klasör içeriği': 'Ordnerinhalt',
+  'Bu klasörde filtrele…': 'In diesem Ordner filtern…',
+  'Kategori filtresi': 'Kategoriefilter',
+  'Bu klasörde eşleşen öğe yok.': 'Keine passenden Elemente in diesem Ordner.',
+  'Tümünü göster ({count})': 'Alle anzeigen ({count})'
+})
+
+Object.assign(es, {
+  'Hızlı tarama…': 'Análisis rápido…',
+  'Kullanıcı klasörü': 'Perfil de usuario',
+  'AppData (Yerel)': 'AppData (datos locales)',
+  'AppData (Dolaşım)': 'AppData (itinerancia)',
+  'İndirilenler': 'Descargas',
+  'Rapor dışa aktarma özelliği kullanılamıyor.': 'La exportación de informes no está disponible.',
+  'Rapor kaydedildi: {path}': 'Informe guardado: {path}',
+  'CSV dışa aktar': 'Exportar CSV',
+  'JSON dışa aktar': 'Exportar JSON',
+  'Klasör içeriği': 'Contenido de la carpeta',
+  'Bu klasörde filtrele…': 'Filtrar en esta carpeta…',
+  'Kategori filtresi': 'Filtro de categoría',
+  'Bu klasörde eşleşen öğe yok.': 'No hay elementos que coincidan en esta carpeta.',
+  'Tümünü göster ({count})': 'Mostrar todo ({count})'
+})
+
+Object.assign(fr, {
+  'Hızlı tarama…': 'Analyse rapide…',
+  'Kullanıcı klasörü': 'Profil utilisateur',
+  'AppData (Yerel)': 'AppData (données locales)',
+  'AppData (Dolaşım)': 'AppData (itinérance)',
+  'İndirilenler': 'Téléchargements',
+  'Rapor dışa aktarma özelliği kullanılamıyor.': 'L’exportation du rapport est indisponible.',
+  'Rapor kaydedildi: {path}': 'Rapport enregistré : {path}',
+  'CSV dışa aktar': 'Exporter CSV',
+  'JSON dışa aktar': 'Exporter JSON',
+  'Klasör içeriği': 'Contenu du dossier',
+  'Bu klasörde filtrele…': 'Filtrer dans ce dossier…',
+  'Kategori filtresi': 'Filtre de catégorie',
+  'Bu klasörde eşleşen öğe yok.': 'Aucun élément correspondant dans ce dossier.',
+  'Tümünü göster ({count})': 'Tout afficher ({count})'
+})
+
+Object.assign(ru, {
+  'Hızlı tarama…': 'Быстрое сканирование…',
+  'Kullanıcı klasörü': 'Профиль пользователя',
+  'AppData (Yerel)': 'AppData (локальные)',
+  'AppData (Dolaşım)': 'AppData (перемещаемые)',
+  'İndirilenler': 'Загрузки',
+  'Rapor dışa aktarma özelliği kullanılamıyor.': 'Экспорт отчёта недоступен.',
+  'Rapor kaydedildi: {path}': 'Отчёт сохранён: {path}',
+  'CSV dışa aktar': 'Экспорт CSV',
+  'JSON dışa aktar': 'Экспорт JSON',
+  'Klasör içeriği': 'Содержимое папки',
+  'Bu klasörde filtrele…': 'Фильтр в этой папке…',
+  'Kategori filtresi': 'Фильтр по категориям',
+  'Bu klasörde eşleşen öğe yok.': 'В этой папке нет подходящих элементов.',
+  'Tümünü göster ({count})': 'Показать все ({count})'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {

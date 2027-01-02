@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import { createPortal } from 'react-dom'
 import { FixedSizeList, type ListChildComponentProps } from 'react-window'
 import {
+  computeDiskStorageGrowthDiff,
   findAncestorChain,
   removeDiskStoragePathLocally,
   removeDiskStoragePathsLocally,
@@ -11,6 +12,8 @@ searchScannedNodes,
   summarizeFileExtensions,
   type DeveloperItemKind,
   type DeveloperItemSafety,
+  type DiskStorageBaseline,
+  type DiskStorageGrowthDiff,
   type DiskStorageNode,
   type DiskStorageProgress,
   type DiskStorageResult,
@@ -241,6 +244,7 @@ interface DiskStorageAnalyzerViewProps {
     folderState?: DiskStorageFolderState
     isStale?: boolean
     lastLocalUpdate?: LocalRemovalUpdate
+    previousBaseline?: DiskStorageBaseline
   } | null
   settings: AppSettings
   onResult: (
@@ -296,6 +300,8 @@ export default function DiskStorageAnalyzerView({
   const [duplicatesBusy, setDuplicatesBusy] = useState(false)
   const [duplicateRemovingPath, setDuplicateRemovingPath] = useState<string | null>(null)
   const [scanExplorerTab, setScanExplorerTab] = useState<'search' | 'types' | 'unmatched' | null>(null)
+  const [growthDiffOpen, setGrowthDiffOpen] = useState(false)
+  const [growthDiffDismissedAt, setGrowthDiffDismissedAt] = useState<number | null>(null)
   const [activeCategory, setActiveCategory] = useState<RegistryGroupKey | null>(null)
   const requestId = useRef(0)
   const localUpdateSequence = useRef(0)
@@ -320,6 +326,8 @@ export default function DiskStorageAnalyzerView({
   useEffect(() => {
     setActiveCategory(null)
     setScanExplorerTab(null)
+setGrowthDiffOpen(false)
+    setGrowthDiffDismissedAt(null)
     setScanId(null)
     setLastLocalUpdate(null)
   }, [selectedPath])
@@ -837,6 +845,30 @@ export default function DiskStorageAnalyzerView({
     }
   }, [])
 
+  const growthDiff = useMemo<DiskStorageGrowthDiff | null>(() => {
+    const baseline = cachedSnapshot?.previousBaseline
+    if (!result || !baseline) return null
+    const normalize = (value: string) =>
+      value.replace(/\//g, '\\').replace(/[\\]+$/, '').toLocaleLowerCase('en-US')
+    if (normalize(baseline.rootPath) !== normalize(result.rootPath)) return null
+    const currentScannedAt = cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt ?? Date.now()
+    const diff = computeDiskStorageGrowthDiff(baseline, result, currentScannedAt)
+    if (diff.growing.length === 0 && diff.shrinking.length === 0) return null
+    return diff
+  }, [cachedSnapshot, result])
+  const showGrowthDiffStrip =
+    growthDiff !== null && growthDiffDismissedAt !== growthDiff.currentScannedAt
+
+  const handleJumpToGrowthFolder = useCallback(
+    (targetPath: string) => {
+      if (!result) return
+      const chain = findAncestorChain(result.children, targetPath)
+      if (chain) setAncestors(chain)
+      setGrowthDiffOpen(false)
+    },
+    [result]
+  )
+
   const categoryBytesForDisplay = useMemo(() => {
     if (!result) return null
     if (settings.displaySizeBasis === 'logical') return result.categoryBytes
@@ -1210,6 +1242,66 @@ export default function DiskStorageAnalyzerView({
               )
             })}
           </section>
+          {showGrowthDiffStrip && growthDiff && (
+            <section
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-panel px-4 py-3 text-xs"
+              role="status"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-ink">{t('Son taramadan beri değişiklikler')}</span>
+                  <span
+                    className={`rounded-md border px-2 py-0.5 font-semibold tabular-nums ${
+                      growthDiff.netDeltaBytes > 0
+                        ? 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+                        : growthDiff.netDeltaBytes < 0
+                          ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+                          : 'border-white/10 bg-canvas text-muted'
+                    }`}
+                  >
+                    {growthDiff.netDeltaBytes > 0 ? '+' : growthDiff.netDeltaBytes < 0 ? '-' : ''}
+                    {formatBytes(Math.abs(growthDiff.netDeltaBytes), settings.displaySizeUnit)}
+                  </span>
+                  <span className="text-[11px] text-muted">
+                    {t('Önceki tarama: {time}', {
+                      time: new Date(growthDiff.previousScannedAt).toLocaleString(getIntlLocale())
+                    })}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[...growthDiff.growing.slice(0, 2), ...growthDiff.shrinking.slice(0, growthDiff.growing.length > 0 ? 1 : 2)]
+                    .slice(0, 2)
+                    .map((entry) => (
+                      <span
+                        key={entry.path}
+                        className="rounded-full border border-white/10 bg-canvas/70 px-2.5 py-0.5 text-[11px] text-muted tabular-nums"
+                        title={entry.path}
+                      >
+                        {entry.name} {entry.deltaBytes > 0 ? '+' : '-'}
+                        {formatBytes(Math.abs(entry.deltaBytes), settings.displaySizeUnit)}
+                      </span>
+                    ))}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  className="button-secondary px-3 text-xs"
+                  type="button"
+                  onClick={() => setGrowthDiffOpen(true)}
+                >
+                  {t('Değişiklikleri gör')}
+                </button>
+                <button
+                  className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-muted transition hover:text-ink"
+                  type="button"
+                  aria-label={t('Kapat')}
+                  onClick={() => setGrowthDiffDismissedAt(growthDiff.currentScannedAt)}
+                >
+                  ×
+                </button>
+              </div>
+            </section>
+          )}
           <section className="mb-5 rounded-2xl border border-white/10 bg-panel p-5">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
               <div>
@@ -1520,6 +1612,15 @@ export default function DiskStorageAnalyzerView({
           onItemRemoved={(targetPath, status, sizeBytes) =>
             applyLocalRemoval(targetPath, status, sizeBytes)
           }
+        />
+      )}
+      {growthDiffOpen && growthDiff && (
+        <GrowthDiffModal
+          diff={growthDiff}
+          scanId={scanId}
+          sizeUnit={settings.displaySizeUnit}
+          onJumpToFolder={handleJumpToGrowthFolder}
+          onClose={() => setGrowthDiffOpen(false)}
         />
       )}
       {duplicatesOpen && duplicateResult && (
@@ -2066,6 +2167,181 @@ function ScanExplorerModal({
               </div>
             </div>
           )
+        )}
+      </div>
+    </div>
+  )
+}
+
+function GrowthDiffModal({
+  diff,
+  scanId,
+  sizeUnit,
+  onJumpToFolder,
+  onClose
+}: {
+  diff: DiskStorageGrowthDiff
+  scanId: string | null
+  sizeUnit: AppSettings['displaySizeUnit']
+  onJumpToFolder: (targetPath: string) => void
+  onClose: () => void
+}) {
+  const [tab, setTab] = useState<'growing' | 'shrinking'>(
+    diff.growing.length > 0 ? 'growing' : 'shrinking'
+  )
+  const [openingPath, setOpeningPath] = useState<string | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
+
+  const entries = tab === 'growing' ? diff.growing : diff.shrinking
+
+  async function handleOpen(targetPath: string) {
+    setOpeningPath(targetPath)
+    setError('')
+    try {
+      const api = window.diskStorageAnalyzer
+      if (!api?.openInExplorer) throw new Error(t('Dosya Gezgini bağlantısı kullanılamıyor.'))
+      if (!scanId) throw new Error(t('Bu işlem için yeniden tarama gerekiyor.'))
+      await api.openInExplorer({ kind: 'scan-item', path: targetPath, scanId })
+    } catch (cause) {
+      setError(getErrorMessage(cause))
+    } finally {
+      setOpeningPath(null)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Son taramadan beri değişiklikler')}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="category-details-modal flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10">
+        <header className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold">{t('Son taramadan beri değişiklikler')}</h2>
+            <p className="mt-1 text-xs text-muted">
+              {t('Önceki tarama: {time}', {
+                time: new Date(diff.previousScannedAt).toLocaleString(getIntlLocale())
+              })}{' '}
+              · {formatBytes(diff.previousTotalBytes, sizeUnit)} →{' '}
+              {formatBytes(diff.currentTotalBytes, sizeUnit)}
+            </p>
+          </div>
+          <button className="button-secondary shrink-0 px-3" aria-label={t('Kapat')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+        <div className="flex flex-wrap gap-2 border-b border-white/10 px-5 py-3">
+          <button
+            type="button"
+            className={`rounded-full border px-3 py-1 text-xs ${
+              tab === 'growing'
+                ? 'border-amber-400/50 bg-amber-400/15 text-amber-100'
+                : 'border-white/10 bg-canvas text-muted hover:border-white/25 hover:text-ink'
+            }`}
+            onClick={() => setTab('growing')}
+          >
+            {t('Büyüyenler')} ({diff.growing.length})
+          </button>
+          <button
+            type="button"
+            className={`rounded-full border px-3 py-1 text-xs ${
+              tab === 'shrinking'
+                ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-100'
+                : 'border-white/10 bg-canvas text-muted hover:border-white/25 hover:text-ink'
+            }`}
+            onClick={() => setTab('shrinking')}
+          >
+            {t('Küçülenler')} ({diff.shrinking.length})
+          </button>
+        </div>
+        {error && (
+          <p className="mx-5 mt-4 rounded-lg border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300" role="alert">
+            <ReportableError message={error} />
+          </p>
+        )}
+        {entries.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-muted">
+            {t('Bu sekmede gösterilecek klasör değişikliği yok.')}
+          </p>
+        ) : (
+          <div className="category-details-list max-h-[65vh] flex-1 overflow-y-auto p-3" role="list">
+            <div className="space-y-2">
+              {entries.map((entry) => {
+                const isGrowing = entry.deltaBytes > 0
+                const exists = entry.change !== 'removed'
+                return (
+                  <div
+                    key={entry.path}
+                    className="category-detail-row flex flex-wrap items-center gap-3 rounded-xl border border-transparent px-3 py-2.5"
+                    role="listitem"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-medium">{entry.name}</p>
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                            isGrowing
+                              ? 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+                              : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+                          }`}
+                        >
+                          {isGrowing ? '+' : '-'}
+                          {formatBytes(Math.abs(entry.deltaBytes), sizeUnit)}
+                        </span>
+                        {entry.change === 'new' && (
+                          <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-200">
+                            {t('Yeni')}
+                          </span>
+                        )}
+                        {entry.change === 'removed' && (
+                          <span className="rounded-md border border-white/15 bg-canvas px-1.5 py-0.5 text-[10px] text-muted">
+                            {t('Kaldırıldı')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted tabular-nums">
+                        {formatBytes(entry.previousBytes, sizeUnit)} →{' '}
+                        {formatBytes(entry.currentBytes, sizeUnit)}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-muted" title={entry.path}>
+                        {entry.path}
+                      </p>
+                    </div>
+                    {exists && (
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        <button
+                          className="button-secondary px-3 text-xs"
+                          onClick={() => onJumpToFolder(entry.path)}
+                        >
+                          {t("Treemap'te Aç")}
+                        </button>
+                        <button
+                          className="button-secondary px-3 text-xs"
+                          disabled={openingPath === entry.path || !scanId || !window.diskStorageAnalyzer?.openInExplorer}
+                          onClick={() => void handleOpen(entry.path)}
+                        >
+                          {openingPath === entry.path ? t('Açılıyor…') : t('Dosya Gezgininde Aç')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         )}
       </div>
     </div>

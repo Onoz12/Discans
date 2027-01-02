@@ -1,4 +1,8 @@
-import type { DiskStorageScanSummary, DiskStorageResult } from '../../shared/disk-storage-analyzer'
+import type {
+  DiskStorageBaseline,
+  DiskStorageScanSummary,
+  DiskStorageResult
+} from '../../shared/disk-storage-analyzer'
 import type { DiskStorageFolderState } from '../../shared/disk-storage-folder-state'
 import { t } from './i18n'
 
@@ -19,6 +23,7 @@ export interface CachedDiskSnapshot {
   folderState?: DiskStorageFolderState
   isStale?: boolean
   lastLocalUpdate?: LocalRemovalUpdate
+  previousBaseline?: DiskStorageBaseline
 }
 
 const DATABASE_NAME = 'discans-cache'

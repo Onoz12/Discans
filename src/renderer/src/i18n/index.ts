@@ -3777,6 +3777,61 @@ Object.assign(ru, {
     'Выберите элемент для переноса на другой диск; диск с наибольшим свободным местом выбирается автоматически.'
 })
 
+Object.assign(en, {
+  'Son taramadan beri değişiklikler': 'Changes since last scan',
+  'Önceki tarama: {time}': 'Previous scan: {time}',
+  'Değişiklikleri gör': 'View changes',
+  'Büyüyenler': 'Grew',
+  'Küçülenler': 'Shrank',
+  'Bu sekmede gösterilecek klasör değişikliği yok.': 'No folder changes in this view.',
+  'Yeni': 'New',
+  "Treemap'te Aç": 'Show in treemap'
+})
+
+Object.assign(de, {
+  'Son taramadan beri değişiklikler': 'Änderungen seit dem letzten Scan',
+  'Önceki tarama: {time}': 'Vorheriger Scan: {time}',
+  'Değişiklikleri gör': 'Änderungen ansehen',
+  'Büyüyenler': 'Gewachsen',
+  'Küçülenler': 'Geschrumpft',
+  'Bu sekmede gösterilecek klasör değişikliği yok.': 'Keine Ordneränderungen in dieser Ansicht.',
+  'Yeni': 'Neu',
+  "Treemap'te Aç": 'In Treemap öffnen'
+})
+
+Object.assign(es, {
+  'Son taramadan beri değişiklikler': 'Cambios desde el último análisis',
+  'Önceki tarama: {time}': 'Análisis anterior: {time}',
+  'Değişiklikleri gör': 'Ver cambios',
+  'Büyüyenler': 'Crecieron',
+  'Küçülenler': 'Se redujeron',
+  'Bu sekmede gösterilecek klasör değişikliği yok.': 'No hay cambios de carpetas en esta vista.',
+  'Yeni': 'Nuevo',
+  "Treemap'te Aç": 'Ver en treemap'
+})
+
+Object.assign(fr, {
+  'Son taramadan beri değişiklikler': 'Changements depuis la dernière analyse',
+  'Önceki tarama: {time}': 'Analyse précédente : {time}',
+  'Değişiklikleri gör': 'Voir les changements',
+  'Büyüyenler': 'En hausse',
+  'Küçülenler': 'En baisse',
+  'Bu sekmede gösterilecek klasör değişikliği yok.': 'Aucun changement de dossier dans cette vue.',
+  'Yeni': 'Nouveau',
+  "Treemap'te Aç": 'Ouvrir dans la treemap'
+})
+
+Object.assign(ru, {
+  'Son taramadan beri değişiklikler': 'Изменения с прошлого сканирования',
+  'Önceki tarama: {time}': 'Предыдущее сканирование: {time}',
+  'Değişiklikleri gör': 'Показать изменения',
+  'Büyüyenler': 'Выросли',
+  'Küçülenler': 'Уменьшились',
+  'Bu sekmede gösterilecek klasör değişikliği yok.': 'В этой вкладке нет изменений папок.',
+  'Yeni': 'Новое',
+  "Treemap'te Aç": 'Открыть на карте'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {

@@ -6,6 +6,18 @@ import type {
   RemoveCategoryItemAction
 } from './native-context-menu'
 import type { DiskStorageFolderState } from './disk-storage-folder-state'
+import type { ScanExportFormat } from './disk-storage-export'
+
+export type QuickScanPresetId =
+  | 'user-profile'
+  | 'appdata-local'
+  | 'appdata-roaming'
+  | 'downloads'
+
+export interface QuickScanPreset {
+  id: QuickScanPresetId
+  path: string
+}
 
 export type StorageCategory =
   | 'game'
@@ -1094,6 +1106,12 @@ export interface DuplicateScanResult {
 
 export interface DiskStorageAnalyzerApi {
   listLocations(): Promise<DiskStorageLocation[]>
+  listQuickScanPresets?: () => Promise<QuickScanPreset[]>
+  exportReport?: (params: {
+    format: ScanExportFormat
+    defaultFileName: string
+    content: string
+  }) => Promise<{ status: 'saved' | 'cancelled'; filePath?: string }>
   chooseFolder(): Promise<string | null>
   openInExplorer(target: DiskStorageItemReference): Promise<void>
   quarantineLargeFile(target: Extract<DiskStorageItemReference, { kind: 'scan-item' }>): Promise<{

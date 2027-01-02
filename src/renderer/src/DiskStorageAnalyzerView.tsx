@@ -27,6 +27,11 @@ import type {
   NativeContextMenuTarget
 } from '../../shared/native-context-menu'
 import { sortListItems } from '../../shared/list-sorting'
+import {
+  formatScanReportCsv,
+  formatScanReportJson,
+  type ScanExportFormat
+} from '../../shared/disk-storage-export'
 import { computeVisibleDepth } from '../../shared/treemap-depth'
 import DesktopOnlyNotice from './DesktopOnlyNotice'
 import { ReportableError } from './FeedbackWidget'
@@ -286,6 +291,7 @@ export default function DiskStorageAnalyzerView({
   const [duplicateResult, setDuplicateResult] = useState<DuplicateScanResult | null>(null)
   const [duplicatesOpen, setDuplicatesOpen] = useState(false)
   const [duplicatesBusy, setDuplicatesBusy] = useState(false)
+  const [exportBusy, setExportBusy] = useState(false)
   const [duplicateRemovingPath, setDuplicateRemovingPath] = useState<string | null>(null)
   const [activeCategory, setActiveCategory] = useState<RegistryGroupKey | null>(null)
   const requestId = useRef(0)
@@ -573,6 +579,44 @@ export default function DiskStorageAnalyzerView({
           ? t('{count} öğe silindi.', { count })
           : t('{count} öğe silindi ({size})', { count, size })
       )
+    }
+  }
+
+  async function handleExportReport(format: ScanExportFormat) {
+    if (!result || exportBusy) return
+    const api = window.diskStorageAnalyzer
+    if (!api?.exportReport) {
+      setError(t('Rapor dışa aktarma özelliği kullanılamıyor.'))
+      return
+    }
+    setExportBusy(true)
+    setError('')
+    try {
+      const scannedAt = cachedSnapshot?.scannedAt ?? cachedSnapshot?.cachedAt ?? Date.now()
+      const content =
+        format === 'csv'
+          ? formatScanReportCsv(result, scannedAt)
+          : formatScanReportJson(result, scannedAt)
+      const slug = result.rootPath
+        .replace(/[:\\/]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'scan'
+      const dateStamp = new Date(scannedAt).toISOString().slice(0, 10)
+      const response = await api.exportReport({
+        format,
+        defaultFileName: `discans-${slug}-${dateStamp}.${format}`,
+        content
+      })
+      if (response.status === 'saved') {
+        announceToast(
+          t('Rapor kaydedildi: {path}', { path: response.filePath ?? `discans.${format}` })
+        )
+      }
+    } catch (cause) {
+      const message = getErrorMessage(cause)
+      setError(message)
+      announceToast(t('Hata: {error}', { error: message }), 'error')
+    } finally {
+      setExportBusy(false)
     }
   }
 
@@ -1170,6 +1214,20 @@ export default function DiskStorageAnalyzerView({
                 {t('Yinelenen dosyalar')} ({duplicateResult.groups.length})
               </button>
             )}
+            <button
+              className="button-secondary"
+              disabled={busy || exportBusy || !result || !window.diskStorageAnalyzer?.exportReport}
+              onClick={() => void handleExportReport('csv')}
+            >
+              {t('CSV dışa aktar')}
+            </button>
+            <button
+              className="button-secondary"
+              disabled={busy || exportBusy || !result || !window.diskStorageAnalyzer?.exportReport}
+              onClick={() => void handleExportReport('json')}
+            >
+              {t('JSON dışa aktar')}
+            </button>
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-white/10 bg-panel">
@@ -1235,6 +1293,29 @@ export default function DiskStorageAnalyzerView({
                       ? () => setAncestors((current) => current.slice(0, -1))
                       : undefined
                   }
+                  onDrillDown={handleTreemapDrillDown}
+                  onContextMenu={(node) => {
+                    if (scanId) {
+                      void handleNativeContextMenu(
+                        { kind: 'scan-item', path: node.path, scanId },
+                        node.path,
+                        node.sizeBytes
+                      )
+                    }
+                  }}
+                />
+                <InlineFolderContentsList
+                  nodes={children}
+                  totalBytes={childrenTotalBytes}
+                  scanId={scanId}
+                  sizeBasis={settings.displaySizeBasis}
+                  sizeUnit={settings.displaySizeUnit}
+                  sortOrder={settings.listSortOrder}
+                  onSortOrderChange={(listSortOrder) =>
+                    onSettingsChange({ ...settings, listSortOrder })
+                  }
+                  canNavigateUp={ancestors.length > 0}
+                  onNavigateUp={() => setAncestors((current) => current.slice(0, -1))}
                   onDrillDown={handleTreemapDrillDown}
                   onContextMenu={(node) => {
                     if (scanId) {
@@ -1435,6 +1516,226 @@ export default function DiskStorageAnalyzerView({
         />
       )}
     </section>
+  )
+}
+
+function InlineFolderContentsList({
+  nodes,
+  totalBytes,
+  scanId,
+  sizeBasis,
+  sizeUnit,
+  sortOrder,
+  onSortOrderChange,
+  canNavigateUp,
+  onNavigateUp,
+  onDrillDown,
+  onContextMenu
+}: {
+  nodes: DiskStorageNode[]
+  totalBytes: number
+  scanId: string | null
+  sizeBasis: AppSettings['displaySizeBasis']
+  sizeUnit: AppSettings['displaySizeUnit']
+  sortOrder: ListSortOrder
+  onSortOrderChange: (value: ListSortOrder) => void
+  canNavigateUp: boolean
+  onNavigateUp: () => void
+  onDrillDown: (node: DiskStorageNode) => void
+  onContextMenu: (node: DiskStorageNode) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState<'all' | DiskStorageNode['category']>('all')
+  const [showAll, setShowAll] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [openingPath, setOpeningPath] = useState<string | null>(null)
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([])
+
+  useEffect(() => {
+    setActiveIndex(0)
+    setShowAll(false)
+  }, [nodes, query, categoryFilter])
+
+  const filteredNodes = useMemo(() => {
+    const locale = getIntlLocale()
+    const needle = query.trim().toLocaleLowerCase(locale)
+    const entries = nodes
+      .filter((node) => categoryFilter === 'all' || node.category === categoryFilter)
+      .filter((node) => !needle || node.name.toLocaleLowerCase(locale).includes(needle))
+      .map((node) => ({
+        node,
+        name: node.name,
+        sizeBytes: sizeBasis === 'allocated' ? node.allocatedSizeBytes : node.sizeBytes
+      }))
+    return sortListItems(entries, sortOrder)
+  }, [categoryFilter, nodes, query, sizeBasis, sortOrder])
+
+  const visibleEntries = showAll ? filteredNodes : filteredNodes.slice(0, 200)
+
+  useEffect(() => {
+    const activeRow = rowRefs.current[activeIndex]
+    if (activeRow && typeof activeRow.scrollIntoView === 'function') {
+      activeRow.scrollIntoView({ block: 'nearest' })
+    }
+  }, [activeIndex])
+
+  async function handleOpen(node: DiskStorageNode) {
+    if (!scanId || !window.diskStorageAnalyzer?.openInExplorer) return
+    setOpeningPath(node.path)
+    try {
+      await window.diskStorageAnalyzer.openInExplorer({
+        kind: 'scan-item',
+        path: node.path,
+        scanId
+      })
+    } finally {
+      setOpeningPath(null)
+    }
+  }
+
+  return (
+    <div className="border-t border-white/10">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-4 py-3">
+        <span className="text-xs font-semibold text-ink">{t('Klasör içeriği')}</span>
+        <input
+          className="min-h-8 min-w-44 flex-1 rounded-lg border border-white/10 bg-canvas px-3 text-xs text-ink outline-none placeholder:text-muted focus:border-accent/60"
+          type="search"
+          placeholder={t('Bu klasörde filtrele…')}
+          aria-label={t('Bu klasörde filtrele…')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <select
+          className="min-h-8 rounded-lg border border-white/10 bg-canvas px-2.5 text-xs text-ink outline-none focus:border-accent/60"
+          aria-label={t('Kategori filtresi')}
+          value={categoryFilter}
+          onChange={(event) =>
+            setCategoryFilter(event.target.value as 'all' | DiskStorageNode['category'])
+          }
+        >
+          <option value="all">{t('Tümü')}</option>
+          <option value="game">{t('Oyun')}</option>
+          <option value="developer">{t('Kodlama / Geliştirici')}</option>
+          <option value="application">{t('Uygulama')}</option>
+          <option value="microsoft">{t('Microsoft')}</option>
+          <option value="mod-tool">{t('Mod / Araç')}</option>
+          <option value="document">{t('Belge')}</option>
+          <option value="media">{t('Medya')}</option>
+          <option value="other">{t('Diğer')}</option>
+        </select>
+        <ListSortControl value={sortOrder} onChange={onSortOrderChange} />
+      </div>
+      {visibleEntries.length === 0 ? (
+        <p className="px-4 py-6 text-center text-xs text-muted">
+          {t('Bu klasörde eşleşen öğe yok.')}
+        </p>
+      ) : (
+        <div
+          className="max-h-96 overflow-y-auto p-2 outline-none focus-visible:ring-1 focus-visible:ring-accent/50"
+          role="listbox"
+          tabIndex={0}
+          aria-label={t('Klasör içeriği')}
+          onKeyDown={(event) => {
+            const targetTag = (event.target as HTMLElement | null)?.tagName?.toLowerCase()
+            const inInput = targetTag === 'input' || targetTag === 'select' || targetTag === 'textarea'
+            if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              setActiveIndex((current) => Math.min(visibleEntries.length - 1, current + 1))
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              setActiveIndex((current) => Math.max(0, current - 1))
+            } else if (event.key === 'Enter' && !inInput) {
+              const entry = visibleEntries[activeIndex]
+              if (entry?.node.type === 'directory') {
+                event.preventDefault()
+                onDrillDown(entry.node)
+              }
+            } else if (event.key === 'Backspace' && !inInput && canNavigateUp) {
+              event.preventDefault()
+              onNavigateUp()
+            }
+          }}
+        >
+          {visibleEntries.map((entry, index) => {
+            const isActive = index === activeIndex
+            const sharePercent =
+              totalBytes > 0 ? Math.min(100, Math.max(0, (entry.sizeBytes / totalBytes) * 100)) : 0
+            return (
+              <div
+                key={entry.node.path}
+                ref={(element) => {
+                  rowRefs.current[index] = element
+                }}
+                role="option"
+                aria-selected={isActive}
+                className={`category-detail-row flex items-center gap-3 rounded-lg border px-3 py-2 text-xs ${
+                  isActive ? 'border-accent/40 bg-white/5' : 'border-transparent'
+                }`}
+                onClick={() => {
+                  setActiveIndex(index)
+                  if (entry.node.type === 'directory') onDrillDown(entry.node)
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  onContextMenu(entry.node)
+                }}
+              >
+                <span className="shrink-0 font-mono text-[10px] text-muted">
+                  {entry.node.type === 'directory' ? 'DIR' : 'FILE'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-medium text-ink">{entry.node.name}</span>
+                    <CategoryBadge category={entry.node.category} />
+                  </div>
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/5">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${sharePercent}%`,
+                        backgroundColor: getCategoryColor(entry.node.category)
+                      }}
+                    />
+                  </div>
+                </div>
+                <span className="shrink-0 tabular-nums text-muted">
+                  {formatBytes(entry.sizeBytes, sizeUnit)}
+                </span>
+                <button
+                  type="button"
+                  className="button-secondary shrink-0 px-2.5 py-1 text-[11px]"
+                  disabled={
+                    !scanId ||
+                    openingPath === entry.node.path ||
+                    !window.diskStorageAnalyzer?.openInExplorer
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void handleOpen(entry.node)
+                  }}
+                >
+                  {t('Dosya Gezgininde Aç')}
+                </button>
+              </div>
+            )
+          })}
+          {!showAll && filteredNodes.length > 200 && (
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                className="button-secondary px-3 text-xs"
+                onClick={() => setShowAll(true)}
+              >
+                {t('Tümünü göster ({count})', {
+                  count: filteredNodes.length.toLocaleString(getIntlLocale())
+                })}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

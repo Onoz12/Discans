@@ -5,6 +5,8 @@ import {
   type DiskStorageLocation,
   type DiskStorageResult,
   type DiskStorageScanSummary,
+  type QuickScanPreset,
+  type QuickScanPresetId,
   type StorageCategoryFileSummaries
 } from '../../shared/disk-storage-analyzer'
 import type { TempCleanResult } from '../../shared/quick-cleaner'
@@ -76,6 +78,19 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : t('Beklenmeyen bir hata oluştu.')
 }
 
+function getQuickScanPresetLabel(id: QuickScanPresetId): string {
+  switch (id) {
+    case 'user-profile':
+      return t('Kullanıcı klasörü')
+    case 'appdata-local':
+      return t('AppData (Yerel)')
+    case 'appdata-roaming':
+      return t('AppData (Dolaşım)')
+    case 'downloads':
+      return t('İndirilenler')
+  }
+}
+
 export default function App() {
   const { setLocale, locale } = useI18n()
   useEffect(() => {
@@ -91,6 +106,7 @@ export default function App() {
     typeof window.diskStorageAnalyzer?.scan === 'function'
   const [page, setPage] = useState<AppPage>('dashboard')
   const [locations, setLocations] = useState<DiskStorageLocation[]>([])
+  const [quickPresets, setQuickPresets] = useState<QuickScanPreset[]>([])
   const [selectedDisk, setSelectedDisk] = useState('')
   const [folderResetKey, setFolderResetKey] = useState(0)
   const [scanTrigger, setScanTrigger] = useState(0)
@@ -166,6 +182,20 @@ export default function App() {
       setError(t('Karantina özeti yüklenemedi: {error}', { error: getErrorMessage(cause) }))
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    if (!desktopAvailable || !window.diskStorageAnalyzer?.listQuickScanPresets) return
+    void window.diskStorageAnalyzer
+      .listQuickScanPresets()
+      .then((presets) => {
+        if (active) setQuickPresets(presets)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [desktopAvailable])
 
   useEffect(() => {
     let active = true
@@ -817,6 +847,27 @@ export default function App() {
             >
               {t('Klasör Seç…')}
             </button>
+            {quickPresets.length > 0 && (
+              <select
+                className="disk-select max-w-44 text-xs"
+                aria-label={t('Hızlı tarama…')}
+                value=""
+                disabled={!desktopAvailable || scanBusy || page !== 'dashboard'}
+                onChange={(event) => {
+                  const presetPath = event.target.value
+                  if (!presetPath) return
+                  handleSelectedDiskChange(presetPath)
+                  setScanTrigger((current) => current + 1)
+                }}
+              >
+                <option value="">{t('Hızlı tarama…')}</option>
+                {quickPresets.map((preset) => (
+                  <option key={preset.id} value={preset.path}>
+                    {getQuickScanPresetLabel(preset.id)}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               className="button-secondary quick-action"
               disabled={!desktopAvailable || !selectedDisk || scanBusy || page !== 'dashboard'}

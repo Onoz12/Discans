@@ -5,6 +5,7 @@ export function getNativeContextMenuLabels(): NativeContextMenuLabels {
   return {
     openLocation: t('Dosya konumunu aç'),
     copyPath: t('Yolu kopyala'),
+    moveToDrive: t('Başka sürücüye taşı…'),
     quarantine: t('Karantinaya al'),
     permanentlyDelete: t('Kalıcı sil'),
     uninstall: t('Kaldır'),

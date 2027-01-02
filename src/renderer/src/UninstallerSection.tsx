@@ -83,7 +83,8 @@ export default function UninstallerSection({
   sortOrder = 'size-desc',
   onSortOrderChange = () => {},
   contextMenuAction = null,
-  onContextMenuActionHandled = () => {}
+  onContextMenuActionHandled = () => {},
+  onMoveToDrive
 }: {
   compact?: boolean
   defaultScanDepth?: LeftoverScanDepth
@@ -91,6 +92,7 @@ export default function UninstallerSection({
   sizeUnit?: 'auto' | 'gb' | 'mb'
   sortOrder?: ListSortOrder
   onSortOrderChange?: (value: ListSortOrder) => void
+  onMoveToDrive?: (folderPath: string) => void
   contextMenuAction?: {
     requestId: number
     appId: string
@@ -516,6 +518,10 @@ export default function UninstallerSection({
         const api = window.nativeContextMenu
         if (!api) throw new Error(t('Bağlam menüsü kullanılamıyor.'))
         await api.copyPath({ kind: 'application', appId: application.id })
+        return
+      }
+      if (action === 'move-to-drive') {
+        if (application.installLocation) onMoveToDrive?.(application.installLocation)
         return
       }
       if (action === 'uninstall') {

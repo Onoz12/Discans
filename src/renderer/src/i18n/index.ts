@@ -3517,6 +3517,46 @@ Object.assign(ru, {
   'Expo Cache': 'Кэш Expo'
 })
 
+Object.assign(en, {
+  'Başka sürücüye taşı…': 'Move to another drive…',
+  'Taşı': 'Move',
+  'Önerilen büyük klasörler': 'Suggested heavy folders',
+  'Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.':
+    'Pick an item to move to another drive; the drive with the most free space is selected automatically.'
+})
+
+Object.assign(de, {
+  'Başka sürücüye taşı…': 'Auf anderes Laufwerk verschieben…',
+  'Taşı': 'Verschieben',
+  'Önerilen büyük klasörler': 'Empfohlene große Ordner',
+  'Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.':
+    'Wählen Sie ein Element zum Verschieben; das Laufwerk mit dem meisten freien Speicher wird automatisch ausgewählt.'
+})
+
+Object.assign(es, {
+  'Başka sürücüye taşı…': 'Mover a otra unidad…',
+  'Taşı': 'Mover',
+  'Önerilen büyük klasörler': 'Carpetas pesadas sugeridas',
+  'Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.':
+    'Elige un elemento para moverlo a otra unidad; la unidad con más espacio libre se selecciona automáticamente.'
+})
+
+Object.assign(fr, {
+  'Başka sürücüye taşı…': 'Déplacer vers un autre disque…',
+  'Taşı': 'Déplacer',
+  'Önerilen büyük klasörler': 'Gros dossiers suggérés',
+  'Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.':
+    'Choisissez un élément à déplacer vers un autre disque ; le disque ayant le plus d’espace libre est sélectionné automatiquement.'
+})
+
+Object.assign(ru, {
+  'Başka sürücüye taşı…': 'Перенести на другой диск…',
+  'Taşı': 'Перенести',
+  'Önerilen büyük klasörler': 'Рекомендуемые крупные папки',
+  'Başka sürücüye taşımak için bir öğe seçin; en çok boş alanı olan sürücü otomatik seçilir.':
+    'Выберите элемент для переноса на другой диск; диск с наибольшим свободным местом выбирается автоматически.'
+})
+
 export const catalogs: Record<Locale, Record<string, string>> = { tr, en, de, es, fr, ru }
 
 function detectSystemLocale(): Locale {
